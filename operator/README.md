@@ -57,3 +57,17 @@ kubectl get graftmigrations -w
 ```
 
 If a Job exhausts its retries before publication, the operator stops the unfinished peer and reports Failed. Inspect `status.message` and the failed Job logs with `kubectl logs -l job-name=<job-name> --prefix`. Fix the cause and create a new resource with a new name and the same spec to resume. Deleting a migration removes its owned Jobs. PostgreSQL tables and checkpoints persist.
+
+## JSONPlaceholder evaluation
+
+The [fixture](testdata/jsonplaceholder.json) contains the users and todos from [typicode's pinned data.json](https://github.com/typicode/jsonplaceholder/blob/7ae4432ac3f60e7226a899c25e04826207d07098/data.json) under the [MIT license](testdata/JSONPlaceholder.LICENSE). Each source document retains its original fields and uses the integer `id` as BSON int32 `_id`.
+
+With the fixture loaded into the `jsonplaceholder` database in the Tilt cluster, run these commands from `operator/` using its kubeconfig.
+
+```sh
+kubectl --context kind-graft-dev -n default apply -f testdata/jsonplaceholder.yaml
+kubectl --context kind-graft-dev -n default wait --for=jsonpath='{.status.phase}'=Succeeded graftmigration/eval-users graftmigration/eval-todos --timeout=2m
+GRAFT_EVAL=1 go test -count=1 -run '^TestJSONPlaceholder$' -v
+```
+
+The evaluation compares every canonical JSON document and mapped SQL column to the local fixture. Users exercise nested objects. Todos exercise distributed copy, boolean fields and eight destination partitions. Repeat the Go test to check existing results without creating more migrations.

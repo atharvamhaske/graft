@@ -1,0 +1,26 @@
+apiVersion: graft.atharvamhaske.dev/v1alpha1
+kind: GraftMigration
+metadata:
+  name: eval-users
+spec:
+  database: jsonplaceholder
+  collection: users
+  table: eval_users
+  mappings: ["_id:bigint", "username:text", "name:text", "email:text"]
+  batchRows: 3
+---
+apiVersion: graft.atharvamhaske.dev/v1alpha1
+kind: GraftMigration
+metadata:
+  name: eval-todos
+spec:
+  database: jsonplaceholder
+  collection: todos
+  table: eval_todos
+  mappings: ["_id:bigint", "userId:bigint", "title:text", "completed:boolean"]
+  workers: 4
+  workerPods: 2
+  partitions: 8
+  batchRows: 10
+  online: true
+  reader: postgres
