@@ -21,55 +21,73 @@
       </nav>
     </header>
     <main>
-      <div class="content grid gap-8 py-10 md:grid-cols-[175px_minmax(0,1fr)] md:py-14">
-        <nav aria-label="On this page" class="flex flex-wrap gap-x-5 gap-y-3 self-start text-sm text-muted md:sticky md:top-8 md:grid [&_a:hover]:text-accent">
-          <span class="w-full font-semibold text-ink">Documentation</span>
+      <div class="content guides">
+        <nav aria-label="Documentation">
+          <h2>Getting started</h2>
           <a href="#start">Quickstart</a>
           <a href="#fields">Field mapping</a>
+          <h2>Operations</h2>
           <a href="#resume">Workers &amp; retries</a>
           <a href="#snapshots">S3 snapshots</a>
           <a href="#kubernetes">Kubernetes</a>
           <a href="/benchmarks">Benchmarks ↗</a>
         </nav>
-        <article class="min-w-0 text-[16px] leading-[1.75] text-muted [&_h2]:mb-3 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:tracking-tight [&_h2]:text-ink [&_p]:mb-4 [&_code]:break-words [&_code]:text-sm [&_pre]:my-5 [&_pre]:overflow-x-auto [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_pre]:rounded-xl [&_pre]:bg-ink [&_pre]:p-5 [&_pre]:text-sm [&_pre]:leading-relaxed [&_pre]:text-white [&_section]:scroll-mt-6 [&_section]:border-t [&_section]:border-line [&_section]:py-8">
-          <h1 id="start" class="mb-4 text-[40px] font-semibold leading-tight tracking-[-.045em] text-ink">Your first <span class="text-accent">migration</span></h1>
-          <p>Graft copies one FerretDB collection into a new PostgreSQL table. Start with a disposable destination and a small collection. You need a Graft binary or access to the private source repository.</p>
-          <p>From the repository root, build the CLI with Go 1.27.4. Set <code>FERRETDB_URI</code> and <code>DATABASE_URL</code> through your environment. Keep credentials out of command history.</p>
-          <pre><code>go build -o graft .</code></pre>
-          <p>The source account needs to list, count and read the collection. The destination account needs to create tables in <code>public</code>. Pause writes to <code>shop.orders</code> until verification finishes.</p>
-          <pre><code>./graft shop orders orders_import customer:text qty:bigint paid:boolean</code></pre>
-          <p>After success, check the result in PostgreSQL. Existing tables stay untouched. Use a new name for each fresh import.</p>
-          <pre><code>SELECT customer, qty, paid
+        <article>
+          <div id="start">
+            <p class="text-sm font-medium text-accent">Documentation / Quickstart</p>
+            <h1 class="mb-4 text-4xl font-semibold leading-tight tracking-[-.045em] text-ink sm:text-5xl">Your first migration</h1>
+            <p>Copy <code>shop.orders</code> from FerretDB to a new PostgreSQL table. Graft verifies every row before it publishes the table.</p>
+            <h3 id="build">1. Prepare the CLI</h3>
+            <p>If you already have the Graft binary, skip the build. Otherwise, run this from the private repository root with Go 1.27.4.</p>
+            <pre data-label="Build Graft"><code>go build -o graft .</code></pre>
+            <p>Set these variables through your shell or secret manager. Keep credentials out of command history.</p>
+            <dl>
+              <dt>FERRETDB_URI</dt><dd>Source connection with permission to list, count and read the collection.</dd>
+              <dt>DATABASE_URL</dt><dd>PostgreSQL connection with permission to create tables in <code>public</code>.</dd>
+            </dl>
+            <h3 id="copy-rows">2. Copy the collection</h3>
+            <p>Use a small test collection and a fresh table name. Pause writes to <code>shop.orders</code> until verification finishes.</p>
+            <pre data-label="Import orders"><code>./graft shop orders orders_import customer:text qty:bigint paid:boolean</code></pre>
+            <h3 id="check">3. Check the result</h3>
+            <p>After the command succeeds, run this query in PostgreSQL. You should see up to ten orders with the three mapped columns.</p>
+            <pre data-label="Inspect orders" data-language="SQL"><code>SELECT customer, qty, paid
 FROM public.orders_import
 LIMIT 10;</code></pre>
+          </div>
           <section id="fields"><h2>Field mapping</h2>
             <p>Graft keeps a typed ID in <code>id</code>, canonical Extended JSON in <code>document</code> and original bytes in <code>raw_bson</code>. Add a <code>field:type</code> argument for each top-level field you want as a column.</p>
             <p>Use <code>text</code> for strings, <code>bigint</code> for integers, <code>double</code> for floating-point values and <code>boolean</code> for true or false. Missing and null fields become SQL NULL. A type mismatch stops the copy.</p>
           </section>
           <section id="resume"><h2>Workers and retries</h2>
             <p>For a collection with one ID type, split the work into four ranges. This example commits a checkpoint every 2,000 rows.</p>
-            <pre><code>GRAFT_WORKERS=4 GRAFT_BATCH_ROWS=2000 ./graft shop orders orders_parallel qty:bigint</code></pre>
+            <pre data-label="Copy with four workers"><code>GRAFT_WORKERS=4 GRAFT_BATCH_ROWS=2000 ./graft shop orders orders_parallel qty:bigint</code></pre>
             <p>If a worker stops, keep writes paused and repeat the same command. Keep the source, destination, mappings and worker count unchanged. Graft verifies all rows before publishing the table.</p>
           </section>
           <section id="snapshots"><h2>S3 snapshots</h2>
             <p>Configure AWS credentials and region on each host. Choose a fresh prefix in a private bucket. With source writes paused, run this on the host with <code>FERRETDB_URI</code>.</p>
-            <pre><code>./graft --stage-s3 shop orders s3://my-bucket/shop/orders/run-001</code></pre>
+            <pre data-label="Export a snapshot"><code>./graft --stage-s3 shop orders s3://my-bucket/shop/orders/run-001</code></pre>
             <p>After staging succeeds, restore on the host with <code>DATABASE_URL</code>. Graft checks the manifest, chunks and destination rows. Repeat the restore command to resume an interrupted transfer.</p>
-            <pre><code>./graft --restore-s3 s3://my-bucket/shop/orders/run-001 orders_snapshot qty:bigint</code></pre>
+            <pre data-label="Restore a snapshot"><code>./graft --restore-s3 s3://my-bucket/shop/orders/run-001 orders_snapshot qty:bigint</code></pre>
             <p>This restores a complete snapshot. PostgreSQL point-in-time recovery needs a separate base backup and continuous WAL archiving.</p>
           </section>
           <section id="kubernetes"><h2>Kubernetes</h2>
             <p>For a local lab, install Docker, kind, kubectl, Tilt, OpenSSL and Go. From a Graft checkout, create a disposable cluster with a separate kubeconfig. Its databases use temporary storage.</p>
-            <pre><code>export KUBECONFIG="$(mktemp -d)/config"
+            <pre data-label="Terminal 1 · Start the cluster"><code>export KUBECONFIG="$(mktemp -d)/config"
 kind create cluster --name graft-dev --kubeconfig "$KUBECONFIG"
 echo "$KUBECONFIG"
 tilt up</code></pre>
             <p>In a second terminal, set <code>KUBECONFIG</code> to the printed path. Wait for the seed Job, then run the sample and start the local dashboard.</p>
-            <pre><code>tilt trigger migrate-orders
+            <pre data-label="Terminal 2 · Run the sample"><code>tilt trigger migrate-orders
 go run ./cmd/dashboard</code></pre>
             <p>Open <code>http://127.0.0.1:8080</code> and check the cluster and namespace. The dashboard uses your Kubernetes credentials. Keep it on loopback.</p>
           </section>
         </article>
+        <nav aria-label="Quickstart steps" class="steps">
+          <h2>Quickstart steps</h2>
+          <a href="#build">Prepare the CLI</a>
+          <a href="#copy-rows">Copy the collection</a>
+          <a href="#check">Check the result</a>
+        </nav>
       </div>
     </main>
     <footer>
@@ -88,5 +106,6 @@ go run ./cmd/dashboard</code></pre>
       </div>
     </footer>
   </div>
+  <script src="/copy.js"></script>
 </body>
 </html>

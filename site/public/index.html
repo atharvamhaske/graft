@@ -80,10 +80,7 @@
         <div role="group" aria-label="Migration example" class="tabs mt-6 flex w-fit flex-wrap gap-1 text-sm font-medium text-muted [&_button]:rounded-lg [&_button]:px-3 [&_button]:py-2 [&_button]:transition-colors hover:[&_button]:bg-zinc-100">
           <button aria-pressed="true">Direct copy</button><button aria-pressed="false">Stage to S3</button><button aria-pressed="false">Restore</button>
         </div>
-        <div class="mt-3 flex items-start gap-3 rounded-xl bg-ink p-5 text-white">
-          <code id="command" class="min-w-0 flex-1 break-words text-sm leading-6">graft shop orders orders_import customer:text qty:bigint paid:boolean</code>
-          <button id="copy" class="rounded-md border border-white/20 px-2.5 py-1 text-xs font-medium hover:bg-white/10 motion-safe:active:scale-95" aria-live="polite">Copy</button>
-        </div>
+        <pre data-label="Graft CLI"><code id="command">graft shop orders orders_import customer:text qty:bigint paid:boolean</code></pre>
         <p id="hint" aria-live="polite" class="mt-3 text-sm leading-relaxed text-muted">Set FERRETDB_URI and DATABASE_URL. Keep source writes paused through verification.</p>
       </section>
       <section id="performance" class="border-t border-line py-14">
@@ -194,6 +191,7 @@
   <script src="/field.js"></script>
   <script src="/benchmarks.js"></script>
   <script src="/demo.js"></script>
+  <script src="/copy.js"></script>
   <script src="/examples.js"></script>
 </body>
 </html>

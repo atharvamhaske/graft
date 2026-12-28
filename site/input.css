@@ -60,3 +60,50 @@
   }
   footer a:hover { @apply text-accent; }
 }
+
+@layer components {
+  .guides {
+    @apply grid gap-8 py-8 md:grid-cols-[185px_minmax(0,1fr)] md:py-12 xl:grid-cols-[210px_minmax(0,1fr)_185px] xl:gap-[4vw];
+  }
+  .guides nav {
+    @apply flex flex-wrap gap-1 self-start text-sm text-muted md:sticky md:top-8 md:grid;
+  }
+  .guides nav h2 { @apply w-full px-3 py-1.5 font-semibold text-ink; }
+  .guides nav a + h2 { @apply mt-3; }
+  .guides nav a { @apply rounded-lg px-3 py-2 hover:bg-zinc-100 hover:text-ink; }
+  @media (max-width: 767px) {
+    .guides nav:first-child { @apply -mx-1 flex-nowrap overflow-x-auto whitespace-nowrap pb-1; }
+    .guides nav h2 { @apply hidden; }
+  }
+  .guides .steps { @apply hidden border-l border-line pl-3 xl:grid; }
+  .guides article { @apply mx-auto w-full min-w-0 max-w-[840px] leading-7 text-muted; }
+  .guides article [id] { @apply scroll-mt-8; }
+  .guides section { @apply border-t border-line py-8; }
+  .guides article h2 { @apply mb-3 text-2xl font-semibold tracking-tight text-ink; }
+  .guides article h3 { @apply mb-2 mt-8 text-xl font-semibold tracking-tight text-ink; }
+  .guides article p { @apply mb-4; }
+  .guides article :is(p,dd) code { @apply break-words rounded border border-line bg-zinc-50 px-1 text-sm text-ink; }
+  .guides dl { @apply mb-6 grid gap-x-5 gap-y-2 rounded-xl border border-line bg-zinc-50 p-4 text-sm sm:grid-cols-[auto_1fr]; }
+  .guides dt { @apply font-mono font-medium text-accent; }
+  .guides:not(:has(section:target)) a[href="#start"],
+  .guides:has(#fields:target) a[href="#fields"],
+  .guides:has(#resume:target) a[href="#resume"],
+  .guides:has(#snapshots:target) a[href="#snapshots"],
+  .guides:has(#kubernetes:target) a[href="#kubernetes"] {
+    @apply bg-indigo-50 font-medium text-accent;
+  }
+  .code-bar {
+    @apply mt-5 flex items-center gap-3 rounded-t-xl border border-black/80 bg-zinc-800 px-4 py-2 text-sm font-medium text-white shadow-[inset_0_1px_#ffffff20];
+  }
+  .code-bar small { @apply ml-auto font-mono text-xs text-zinc-300 max-sm:hidden; }
+  .code-bar button {
+    @apply ml-auto inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs shadow-sm hover:bg-white/15 motion-safe:active:scale-95 sm:ml-0;
+  }
+  .code-bar svg > * { @apply origin-center motion-safe:transition-all motion-safe:duration-150; }
+  .code-bar button:not(.copied) svg > path, .code-bar .copied g { @apply scale-50 opacity-0; }
+  .code-bar .copied { @apply text-emerald-300; }
+  pre[data-label] {
+    @apply my-5 whitespace-pre-wrap rounded-xl border border-black bg-[#19191d] p-5 text-sm leading-6 text-zinc-100 shadow-lift [overflow-wrap:anywhere];
+  }
+  .code-bar + pre { @apply mt-0 rounded-t-none border-t-zinc-700; }
+}
