@@ -4,7 +4,7 @@ build:
 	mkdir -p bin
 	GOBIN=$(CURDIR)/bin go install github.com/atharvamhaske/graft@$(GRAFT_REV)
 	go build -o bin/worker ./cmd/worker
-	go build -o bin/pilot ./cmd/pilot
+	go build -o bin/ ./cmd/pilot ./cmd/controller
 
 test:
 	go vet ./...
@@ -22,4 +22,4 @@ linux:
 	go mod download github.com/atharvamhaske/graft@$(GRAFT_REV) && \
 	cd "$$GOMODCACHE/github.com/atharvamhaske/graft@"$$(go list -m -f '{{.Version}}' github.com/atharvamhaske/graft@$(GRAFT_REV)) && \
 	go build -trimpath -o $(CURDIR)/bin/linux/graft .
-	GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0 go build -trimpath -o bin/linux/ ./cmd/worker ./cmd/fixture ./cmd/pilot
+	GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0 go build -trimpath -o bin/linux/ ./cmd/worker ./cmd/fixture ./cmd/pilot ./cmd/controller

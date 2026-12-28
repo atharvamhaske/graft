@@ -1,0 +1,146 @@
+// The controller runs outside Sprites. Only the private Fly network may reach it.
+// One launch permits one rehearsal of the fixed, pre-seeded template.
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/atharvamhaske/graft-agent/internal/trial"
+)
+
+const template = "pilot-template"
+
+type controller struct {
+	mu                           sync.Mutex
+	org, name, checkpoint, runID string
+	next                         int
+	forked                       bool
+	command                      func(context.Context, ...string) ([]byte, error)
+}
+
+func main() {
+	ip := net.ParseIP(os.Getenv("FLY_PRIVATE_IP"))
+	org := os.Getenv("PILOT_ORG")
+	if ip == nil || !ip.IsPrivate() || ip.To4() != nil || org == "" {
+		log.Fatal("expected a Fly private IPv6 address and PILOT_ORG")
+	}
+	c := controller{org: org, name: "pilot-run-" + strings.ToLower(rand.Text()[:12]), command: func(ctx context.Context, args ...string) ([]byte, error) {
+		return exec.CommandContext(ctx, "fly", args...).Output()
+	}}
+	s := &http.Server{Addr: net.JoinHostPort(ip.String(), "8081"), Handler: &c, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 2 * time.Minute}
+	defer c.close()
+	go func() {
+		time.Sleep(4 * time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		_ = s.Shutdown(ctx)
+	}()
+	if err := s.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		log.Print(err)
+	}
+}
+
+func (c *controller) close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.forked {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := c.fly(ctx, "destroy", c.name, "--yes"); err != nil {
+		log.Printf("cleanup required for %s: %v", c.name, err)
+		return
+	}
+	c.forked = false
+}
+func (c *controller) fly(ctx context.Context, args ...string) ([]byte, error) {
+	return c.command(ctx, append([]string{"sprites", "-o", c.org}, args...)...)
+}
+
+func (c *controller) snapshot(ctx context.Context, name string) (string, error) {
+	b, err := c.fly(ctx, "checkpoint", "create", "-s", name, "--json", "--comment", "Graft Pilot cold baseline")
+	if err != nil {
+		return "", err
+	}
+	var cp struct{ Sprite, Checkpoint string }
+	if json.Unmarshal(b, &cp) != nil || cp.Sprite != name || cp.Checkpoint == "" || strings.HasPrefix(cp.Checkpoint, "-") {
+		return "", errors.New("missing checkpoint receipt")
+	}
+	return cp.Checkpoint, nil
+}
+
+func (c *controller) phase(ctx context.Context, step string) (trial.Evidence, error) {
+	e := trial.Evidence{Phase: step, Sprite: c.name}
+	var err error
+	switch step {
+	case "checkpoint":
+		e.Sprite = template
+		c.checkpoint, err = c.snapshot(ctx, template)
+	case "fork":
+		if _, err = c.fly(ctx, "fork", template, "--checkpoint", c.checkpoint, "--name", c.name); err == nil {
+			c.forked = true
+			log.Printf("created disposable fork %s", c.name)
+			// Restore only a checkpoint created on this fork.
+			c.checkpoint, err = c.snapshot(ctx, c.name)
+		}
+	case "restore":
+		_, err = c.fly(ctx, "restore", "-s", c.name, "--yes", c.checkpoint)
+	case "fault", "verify":
+		var data []byte
+		data, err = c.fly(ctx, "exec", "--no-stdin", "-s", c.name, "--", "/opt/pilot/fixture", step)
+		if err == nil {
+			err = json.Unmarshal(data, &e)
+		}
+		if err == nil && e.Phase != step {
+			err = errors.New("unexpected worker output")
+		}
+		e.Sprite = c.name
+	default:
+		return e, errors.New("unknown phase")
+	}
+	e.Checkpoint = c.checkpoint
+	return e, err
+}
+
+func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || r.Header.Get("X-Pilot-Run") == "" || r.ContentLength != 0 {
+		http.Error(w, "expected a run ID and empty POST", 400)
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	steps := []string{"checkpoint", "fork", "fault", "restore", "verify"}
+	if c.next >= len(steps) || r.URL.Path != "/"+steps[c.next] || (c.runID != "" && c.runID != r.Header.Get("X-Pilot-Run")) {
+		http.Error(w, "unexpected phase or run", 409)
+		return
+	}
+	c.runID = r.Header.Get("X-Pilot-Run")
+	ctx, cancel := context.WithTimeout(r.Context(), 110*time.Second)
+	defer cancel()
+	e, err := c.phase(ctx, steps[c.next])
+	if err != nil {
+		log.Print(fmt.Errorf("%s: %w", steps[c.next], err))
+		c.next = len(steps)
+		http.Error(w, "controller phase failed", 502)
+		return
+	}
+	c.next++
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(e)
+	if c.next == len(steps) {
+		go c.close()
+	}
+}

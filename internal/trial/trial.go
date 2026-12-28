@@ -12,12 +12,14 @@ import (
 const Mismatch = `column "qty" mismatch for ID 102a000000`
 
 type Evidence struct {
-	Phase     string `json:"phase"`
-	Rows      int    `json:"rows,omitempty"`
-	Published bool   `json:"published"`
-	Diagnosis string `json:"diagnosis,omitempty"`
-	Digest    string `json:"digest,omitempty"`
-	Millis    int64  `json:"elapsed_ms"`
+	Sprite     string `json:"sprite,omitempty"`
+	Checkpoint string `json:"checkpoint,omitempty"`
+	Phase      string `json:"phase"`
+	Rows       int    `json:"rows,omitempty"`
+	Published  bool   `json:"published"`
+	Diagnosis  string `json:"diagnosis,omitempty"`
+	Digest     string `json:"digest,omitempty"`
+	Millis     int64  `json:"elapsed_ms"`
 }
 
 type Run func(context.Context, string) (Evidence, error)

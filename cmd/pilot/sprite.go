@@ -1,0 +1,52 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/atharvamhaske/graft-agent/internal/trial"
+)
+
+// No environment proxy or redirects. Only contact the private controller
+// and the local Sprites gateway via explicit URLs.
+var privateClient = &http.Client{
+	Transport:     &http.Transport{Proxy: nil},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	Timeout:       115 * time.Second,
+}
+
+func controllerRun(host, runID string) (trial.Run, error) {
+	name, ok := strings.CutSuffix(host, ".internal")
+	if !ok || name == "" || strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" || name == "sprite" {
+		return nil, errors.New("PILOT_CONTROLLER must be a Fly app .internal hostname")
+	}
+	return func(ctx context.Context, phase string) (trial.Evidence, error) {
+		var e trial.Evidence
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+host+":8081/"+phase, nil)
+		if err != nil {
+			return e, err
+		}
+		req.Header.Set("X-Pilot-Run", runID)
+		resp, err := privateClient.Do(req)
+		if err != nil {
+			return e, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return e, fmt.Errorf("private controller HTTP %d", resp.StatusCode)
+		}
+		if err = json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&e); err != nil {
+			return e, err
+		}
+		if e.Sprite == "" || e.Checkpoint == "" {
+			return e, errors.New("missing Sprite evidence")
+		}
+		return e, nil
+	}, nil
+}
