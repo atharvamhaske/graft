@@ -24,6 +24,6 @@ kubectl wait --for=condition=complete "$job" --timeout=30m
 kubectl logs "$job"
 ```
 
-Replacement pods resume committed batches. If a pod disappears after publication but before Kubernetes records success, a retry will refuse the existing table. Inspect the destination and checkpoint before deciding whether to retry. The wait timeout only stops the local wait.
+Replacement pods resume committed batches. If a pod disappears after publication, its replacement checks the completion record and verifies all rows again. Keep the source paused until the Job succeeds. The wait timeout only stops the local wait.
 
 Remove the disposable cluster with `kind delete cluster --name graft` when finished.

@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"math/rand"
+	"os"
 	"reflect"
 	"testing"
 
@@ -70,6 +71,11 @@ func BenchmarkMigration(b *testing.B) {
 		size = bytesRead
 		if _, err := conn.Exec(ctx, "DROP TABLE "+table); err != nil {
 			b.Fatal(err)
+		}
+		if os.Getenv("GRAFT_BATCH_ROWS") != "" {
+			if _, err := conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name); err != nil {
+				b.Fatal(err)
+			}
 		}
 		b.StartTimer()
 	}

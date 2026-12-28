@@ -230,8 +230,28 @@ func TestResume(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("publication failed: %v", err)
 	}
+	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	if n, size, err := run("qty:bigint"); err != nil || n != 0 || size != 0 {
+		t.Fatalf("completed retry copied %d rows, %d bytes: %v", n, size, err)
+	}
+	if _, _, err := run("qty:text"); err == nil {
+		t.Fatal("accepted different mapping")
+	}
+	if _, err := conn.Exec(ctx, "UPDATE "+table+" SET qty=99 WHERE qty=10"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run("qty:bigint"); err == nil || !strings.Contains(err.Error(), "mismatch") {
+		t.Fatalf("accepted damaged table: %v", err)
+	}
+	if _, err := conn.Exec(ctx, "UPDATE "+table+" SET qty=10 WHERE qty=99"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, "ALTER TABLE "+table+" RENAME TO "+name+"_old; CREATE TABLE "+table+" AS TABLE public."+name+"_old"); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Exec(ctx, "DROP TABLE public."+name+"_old")
 	if _, _, err := run("qty:bigint"); err == nil {
-		t.Fatal("overwrote completed table")
+		t.Fatal("accepted a replacement table")
 	}
 }
 

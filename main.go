@@ -92,6 +92,15 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		if err != nil {
 			return 0, 0, err
 		}
+		if stage == nil {
+			err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+				return verify(ctx, tx, table, coll, cols, expected, signature[:])
+			})
+			if err == nil {
+				log.Printf("verified previously published table %q (%d rows)", name, expected)
+			}
+			return 0, 0, err
+		}
 		table, copied, idKind = stage, n, key.Type
 		find.SetSort(bson.D{{Key: "_id", Value: 1}})
 		if copied > 0 {
@@ -154,7 +163,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 				return fmt.Errorf("copied %d rows, expected %d", copied+count, expected)
 			}
 			if done {
-				if err := verify(ctx, tx, table, coll, cols, expected); err != nil {
+				if err := verify(ctx, tx, table, coll, cols, expected, nil); err != nil {
 					return fmt.Errorf("verification failed: %w", err)
 				}
 				if batch > 0 {
@@ -273,14 +282,20 @@ func checkpoint(ctx context.Context, conn *pgx.Conn, name, schema string, signat
 	var stage string
 	var copied int64
 	var last bson.RawValue
+	var exists bool
 	err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-		var locked, exists bool
+		var locked bool
 		err := tx.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtextextended($1,0)),to_regclass($2) IS NOT NULL", name, pgx.Identifier{"public", name}.Sanitize()).Scan(&locked, &exists)
 		if err != nil {
 			return err
 		}
-		if !locked || exists || name == "graft_checkpoints" {
+		if !locked || name == "graft_checkpoints" || name == "graft_completions" {
 			return fmt.Errorf("target %q already exists or is busy", name)
+		}
+		_, err = tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS public.graft_completions (
+ target text PRIMARY KEY, relation oid NOT NULL, signature bytea NOT NULL, expected bigint NOT NULL)`)
+		if err != nil || exists {
+			return err
 		}
 		_, err = tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS public.graft_checkpoints (
  target text PRIMARY KEY, stage text UNIQUE NOT NULL, signature bytea NOT NULL,
@@ -315,12 +330,26 @@ func checkpoint(ctx context.Context, conn *pgx.Conn, name, schema string, signat
 		}
 		return nil
 	})
+	if exists {
+		return nil, 0, last, err
+	}
 	return pgx.Identifier{"public", stage}, copied, last, err
 }
 
-func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Collection, cols []column, expected int64) error {
+func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Collection, cols []column, expected int64, signature []byte) error {
 	if _, err := tx.Exec(ctx, "LOCK TABLE "+table.Sanitize()+" IN SHARE MODE"); err != nil {
 		return err
+	}
+	if signature != nil {
+		var matches bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM public.graft_completions
+ WHERE target=$1 AND relation=to_regclass($2) AND signature=$3 AND expected=$4)`, table[1], table.Sanitize(), signature, expected).Scan(&matches)
+		if err != nil {
+			return err
+		}
+		if !matches {
+			return fmt.Errorf("target %q exists without a matching completion record", table[1])
+		}
 	}
 	var actual int64
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+table.Sanitize()).Scan(&actual); err != nil {
@@ -424,6 +453,14 @@ func publish(ctx context.Context, tx pgx.Tx, table pgx.Identifier, name string) 
 	if _, err := tx.Exec(ctx, "ALTER TABLE "+table.Sanitize()+" RENAME TO "+pgx.Identifier{name}.Sanitize()); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "DELETE FROM public.graft_checkpoints WHERE target=$1", name)
+	tag, err := tx.Exec(ctx, `WITH published AS (
+ DELETE FROM public.graft_checkpoints WHERE target=$1 AND stage=$2
+ RETURNING target,signature,expected)
+ INSERT INTO public.graft_completions(target,relation,signature,expected)
+ SELECT target,to_regclass($3),signature,expected FROM published
+ ON CONFLICT (target) DO UPDATE SET relation=excluded.relation,signature=excluded.signature,expected=excluded.expected`, name, table[1], pgx.Identifier{"public", name}.Sanitize())
+	if err == nil && tag.RowsAffected() != 1 {
+		return fmt.Errorf("missing publication checkpoint for %q", name)
+	}
 	return err
 }
