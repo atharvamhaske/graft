@@ -257,7 +257,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		if stage == nil {
 			err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 				if runID == "" {
-					return verify(ctx, tx, table, coll, cols, expected, signature[:])
+					return schema.verify(ctx, tx, table, coll, cols, expected, signature[:])
 				}
 				if err := lockLoggedTable(ctx, tx, table); err != nil {
 					return err
@@ -270,7 +270,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 				if err != nil {
 					return err
 				}
-				return verifyCount(ctx, tx, table, expected)
+				return schema.verifyCount(ctx, tx, table, expected)
 			})
 			if err == nil && durableID != "" {
 				e := changes.start(ctx, durableID, captureCleanup)
@@ -390,7 +390,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 				return fmt.Errorf("copied %d rows, expected %d", copied+count, expected)
 			}
 			if done {
-				if err := verify(ctx, tx, table, coll, cols, expected, nil); err != nil {
+				if err := schema.verify(ctx, tx, table, coll, cols, expected, nil); err != nil {
 					return fmt.Errorf("verification failed: %w", err)
 				}
 				if changes != nil {
@@ -629,7 +629,16 @@ func checkpoint(ctx context.Context, conn *pgx.Conn, name string, schema targetS
 	return pgx.Identifier{"public", stage}, copied, last, err
 }
 
-func verifyCount(ctx context.Context, tx pgx.Tx, table pgx.Identifier, expected int64) error {
+func (schema targetSchema) verifyCount(ctx context.Context, tx pgx.Tx, table pgx.Identifier, expected int64) error {
+	if schema.partitions > 1 {
+		var leaves int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM pg_partition_tree($1::regclass) WHERE level=1 AND isleaf", table.Sanitize()).Scan(&leaves); err != nil {
+			return err
+		}
+		if leaves != schema.partitions {
+			return fmt.Errorf("found %d partitions, expected %d", leaves, schema.partitions)
+		}
+	}
 	var actual int64
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+table.Sanitize()).Scan(&actual); err != nil {
 		return err
@@ -647,7 +656,7 @@ func lockLoggedTable(ctx context.Context, tx pgx.Tx, table pgx.Identifier) error
 	return requireWAL(ctx, tx.Conn(), table.Sanitize())
 }
 
-func lockAndCheck(ctx context.Context, tx pgx.Tx, table pgx.Identifier, expected int64, signature []byte) error {
+func (schema targetSchema) lockAndCheck(ctx context.Context, tx pgx.Tx, table pgx.Identifier, expected int64, signature []byte) error {
 	if err := lockLoggedTable(ctx, tx, table); err != nil {
 		return err
 	}
@@ -662,11 +671,11 @@ func lockAndCheck(ctx context.Context, tx pgx.Tx, table pgx.Identifier, expected
 			return fmt.Errorf("target %q exists without a matching completion record", table[1])
 		}
 	}
-	return verifyCount(ctx, tx, table, expected)
+	return schema.verifyCount(ctx, tx, table, expected)
 }
 
-func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Collection, cols []column, expected int64, signature []byte) error {
-	if err := lockAndCheck(ctx, tx, table, expected, signature); err != nil {
+func (schema targetSchema) verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Collection, cols []column, expected int64, signature []byte) error {
+	if err := schema.lockAndCheck(ctx, tx, table, expected, signature); err != nil {
 		return err
 	}
 	cursor, err := coll.Find(ctx, bson.D{})

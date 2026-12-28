@@ -259,7 +259,7 @@ func benchmarkCutover(b *testing.B, direct bool) {
 			b.Fatal(err)
 		}
 		if err = plan.reconcile(ctx, tx); err == nil {
-			err = verify(ctx, tx, table, coll, cols, initial+changed, nil)
+			err = targetSchema{partitions: 1}.verify(ctx, tx, table, coll, cols, initial+changed, nil)
 		}
 		if rollback := tx.Rollback(ctx); rollback != nil {
 			b.Fatal(rollback)

@@ -70,3 +70,38 @@ func TestPartitionedTarget(t *testing.T) {
 		t.Fatalf("changed partition count: %v", err)
 	}
 }
+
+func TestMissingPartitionRejected(t *testing.T) {
+	coll, conn := integrationSource(t)
+	ctx, name := t.Context(), coll.Name()
+	t.Setenv("GRAFT_BATCH_ROWS", "1")
+	t.Setenv("GRAFT_PARTITIONS", "4")
+	t.Setenv("GRAFT_RUN_ID", name)
+	if _, err := coll.InsertOne(ctx, bson.M{"_id": 1}); err != nil {
+		t.Fatal(err)
+	}
+	table := pgx.Identifier{"public", name}.Sanitize()
+	defer cleanupSQL(t, conn, "DROP TABLE IF EXISTS "+table)
+	defer cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	run := func() error {
+		_, _, err := migrate(ctx, "graft_test", name, name)
+		return err
+	}
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	var leaf string
+	if err := conn.QueryRow(ctx, "SELECT relid::regclass::text FROM pg_partition_tree($1::regclass) WHERE isleaf AND relid NOT IN (SELECT tableoid FROM "+table+") LIMIT 1", table).Scan(&leaf); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, "ALTER TABLE "+table+" DETACH PARTITION "+leaf); err != nil {
+		t.Fatal(err)
+	}
+	defer cleanupSQL(t, conn, "DROP TABLE IF EXISTS "+leaf)
+	for _, id := range []string{name, ""} {
+		t.Setenv("GRAFT_RUN_ID", id)
+		if err := run(); err == nil || !strings.Contains(err.Error(), "partition") {
+			t.Errorf("retry with run ID %q: expected missing partition error, got %v", id, err)
+		}
+	}
+}

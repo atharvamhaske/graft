@@ -333,7 +333,7 @@ func TestVerificationStopsOnFirstBadBatch(t *testing.T) {
 		if _, err := tx.Exec(ctx, "UPDATE "+table.Sanitize()+" SET raw_bson=''::bytea"); err != nil {
 			return err
 		}
-		return verify(ctx, tx, table, coll, nil, int64(len(docs)), nil)
+		return targetSchema{partitions: 1}.verify(ctx, tx, table, coll, nil, int64(len(docs)), nil)
 	})
 	if err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
 		t.Fatalf("expected checksum mismatch, got %v", err)

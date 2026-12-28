@@ -90,7 +90,7 @@ func testCapture(t *testing.T, direct bool) {
 		if err := plan.reconcile(ctx, tx); err != nil {
 			return err
 		}
-		return verify(ctx, tx, table, coll, cols, expected, nil)
+		return targetSchema{partitions: 1}.verify(ctx, tx, table, coll, cols, expected, nil)
 	})
 	if err != nil {
 		t.Fatal(err)

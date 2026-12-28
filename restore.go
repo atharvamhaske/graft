@@ -239,7 +239,7 @@ func (s snapshot) restore(ctx context.Context, name string, specs []string) erro
 		if published {
 			receipt = signature[:]
 		}
-		if err := lockAndCheck(ctx, tx, table, m.Rows, receipt); err != nil {
+		if err := schema.lockAndCheck(ctx, tx, table, m.Rows, receipt); err != nil {
 			return err
 		}
 		next, stop := orderedChunks(ctx, 0, m.Chunks, downloads, s.chunk)
