@@ -29,6 +29,12 @@
     --gutter: clamp(1rem, 5vw, 6rem);
     background: white;
   }
+  @screen lg {
+    .landing {
+      --gutter: max(8vw, 50vw - 37.5rem);
+    }
+    .landing .wordmark { font-size: min(34vw, 30rem); }
+  }
   .page > header, .page > footer, .page > main > :is(section[id], .content) {
     padding-inline: var(--gutter);
   }
