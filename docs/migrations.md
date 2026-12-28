@@ -62,6 +62,29 @@ The script checks WAL settings, creates a new table in `public`, streams rows th
 
 This is a point-in-time collection export. It does not read a MongoDB oplog, resume partial imports or compare each loaded row against the source. If the export fails, discard the partial file and start again. Use [S3 snapshots](#s3-snapshots) for restartable transfers across networks.
 
+## Replay an oplog file
+
+Use this mode for an ordered JSON array such as the [One2N exercise input](https://github.com/one2nc/mongo-oplog-to-sql/blob/main/example-input.json). For a live FerretDB collection use [direct copy](#run-the-cli) or [online capture](#experimental-online-copy).
+
+```sh
+go run . --oplog-sql < events.json > replay.sql && psql -X -f replay.sql
+```
+
+Run against a disposable database first. Each namespace becomes a schema and table. The script can create schemas and requires new tables. Use trusted input, protect the script and discard partial output on failure.
+
+```json
+[
+  {"ns":"shop.orders","op":"i","o":{"_id":1,"paid":false,"qty":3}},
+  {"ns":"shop.orders","op":"u","o2":{"_id":1},"o":{"$v":2,"diff":{"u":{"paid":true},"d":{"qty":false}}}},
+  {"ns":"shop.orders","op":"i","o":{"_id":2,"paid":false}},
+  {"ns":"shop.orders","op":"d","o":{"_id":2}}
+]
+```
+
+The example leaves order 1 with `paid=true` and `qty=NULL`. Each namespace must start with an insert. The parser adds columns as fields appear, preserves case and keeps numbers as PostgreSQL `numeric`. Strings become `text` and booleans become `boolean`. Arrays, objects and columns first seen as null use `jsonb`. Missing and unset fields become SQL NULL.
+
+Updates accept top-level version 2 diff groups `i`, `u` and `d`. Update and delete selectors must identify one row by `_id`. A duplicate ID or missing row aborts the transaction. Nested diffs, replacement updates, incompatible scalar types and command events stop generation. This mode has no restart checkpoint. Keep the original file.
+
 ## S3 snapshots
 
 Use this CLI path when FerretDB and PostgreSQL cannot connect at the same time. Choose a new prefix in an existing private bucket. Configure AWS SDK credentials and region on each host. For an S3-compatible service, set `GRAFT_S3_ENDPOINT` to its HTTPS URL. HTTP is allowed on loopback for local testing.

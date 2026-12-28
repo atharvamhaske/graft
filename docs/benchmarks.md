@@ -202,3 +202,20 @@ On an Apple M5, local Linux arm64 containers shared two CPUs. SeaweedFS served 8
 The median improved by 7% in documents per second. The run times overlap. Measure against your own network, storage and row sizes before sizing a deployment.
 
 We killed a restore process after 7,523 rows had committed. The target remained hidden. The retry resumed at chunk 1 and published 80,000 unique IDs with no checkpoint left. To test a missing middle chunk separately, set `GRAFT_TEST_S3_URI` to a disposable writable prefix and run `go test -v -count=1 -run '^TestRestoreMissingChunkResume$'` with the same test database.
+
+## Oplog SQL replay
+
+Run `go test -v -count=1 -run '^TestOplog' .` with `psql` installed and `GRAFT_TEST_DATABASE_URL` pointing to a disposable PostgreSQL database. The [CLI example](migrations.md#replay-an-oplog-file) covers inserts, updates, unsets and deletes.
+
+The [One2N sample](https://github.com/one2nc/mongo-oplog-to-sql/blob/main/example-input.json) had 16 events and left six students and seven employees. The sample updates `Age` while keeping `age` intact. We compared all 13 rows with the source events, including nested arrays and objects.
+
+For the throughput test, we generated one million inserts into `bench.orders`. For each integer `i` from 0 through 999,999, the document had `_id=i`, `qty=i+1` and `paid=true` for even IDs. Each script ran three times with `psql -Xq -f` inside a PostgreSQL 16 container on the Apple M5. Each run used an empty target schema.
+
+| Version | Script size | PostgreSQL times | Median inserts/s |
+|---|---:|---|---:|
+| One statement per event (`e565b23`) | 81.28 MB | 18.76, 21.81, 11.99 s | 53,305 |
+| Grouped inserts (`f3e6f67`) | 24.34 MB | 2.97, 2.73, 2.47 s | 366,300 |
+
+These timings exclude parsing, file transfer and comparison. All runs produced one million distinct IDs and a quantity sum of 500,000,500,000. A full join of the first pair found zero differences. Generating the grouped script took 1.33 seconds in one run and peaked at 21.5 MiB resident memory.
+
+Graft groups up to 1,000 adjacent inserts with matching columns. It starts a new batch when another row would push the combined value lists over 1 MiB. A large individual row stays intact. A schema change, update, delete or different insert shape ends the batch. Interleaved workloads may see much smaller gains.
