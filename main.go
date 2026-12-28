@@ -23,11 +23,24 @@ import (
 )
 
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if len(os.Args) > 1 && os.Args[1] == "--stage-s3" {
+		if len(os.Args) != 5 {
+			log.Fatal("usage: graft --stage-s3 DATABASE COLLECTION s3://bucket/prefix")
+		}
+		snap, err := openSnapshot(ctx, os.Args[4])
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := snap.stage(ctx, os.Args[2], os.Args[3]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) < 4 || os.Getenv("FERRETDB_URI") == "" || os.Getenv("DATABASE_URL") == "" {
 		log.Fatal("set FERRETDB_URI and DATABASE_URL, then run graft DATABASE COLLECTION NEW_TABLE [FIELD:TYPE ...]")
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	start := time.Now()
 	n, size, err := migrate(ctx, os.Args[1], os.Args[2], os.Args[3], os.Args[4:]...)
 	if err != nil {
