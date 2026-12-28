@@ -95,6 +95,29 @@ Graft locks the source while it checks the copy and publishes the table. An inse
 
 For a final move, pause writers and drain outstanding requests before cutover. Point them at the new database before resuming. To repeat the test with the three connections above, run `go test -run '^TestCutoverWriter$' -count=1 -v -args -graft.geonames=/path/to/cities500.txt`.
 
+## Graft and Sling on the same collection
+
+Both CLIs read the same paused `shop.partorders` collection through FerretDB 1.24 and created fresh tables on PostgreSQL 16.16. The source and destination ran on separate PostgreSQL instances on the Apple M5 lab machine. Each run copied 100,000 orders. The [Go comparison test](../deploy/seed/compare_test.go) alternates which CLI runs first in each pair.
+
+| CLI | Four runs in seconds | Median seconds | Rows/s at median time |
+|---|---|---:|---:|
+| Sling 1.6.10 | 3.842, 4.108, 4.593, 6.309 | 4.350 | 22,986 |
+| Graft `8433915` | 7.179, 8.449, 8.332, 7.943 | 8.138 | 12,289 |
+
+The timer includes process startup and stops when the CLI exits. [Sling 1.6.10](https://github.com/slingdata-io/sling-cli/releases/tag/v1.6.10) ran a full refresh with flattened fields. Graft used its default single transaction and mapped the same fields. It also wrote raw BSON, canonical Extended JSON and a typed primary key, then reread the source to verify the destination. These timings compare the two workflows. They do not isolate reader speed.
+
+After every run the test checks the row count, distinct IDs, ID range, customer, quantity and payment flag. It then drops its generated target. Checks and cleanup are outside the timer.
+
+To reproduce, put Sling on your PATH, set both [test database URLs](#checks) and start with an empty disposable `shop.partorders` collection. The test passes both URLs to each CLI. Use test credentials only.
+
+```sh
+lab=$(mktemp -d)
+go build -o "$lab/graft" .
+FERRETDB_URI="${GRAFT_TEST_FERRETDB_URI:?}" go run ./deploy/seed -bulk-orders=100000
+PATH="$lab:$PATH" go test -count=1 -v -timeout=5m -run '^TestCompareOrders$' \
+  ./deploy/seed -graft.compare-orders=100000
+```
+
 ## Sequential vs concurrent on Apple M5
 
 The Go client ran natively on a 10-core Apple M5 with 16 GiB RAM, macOS 27.3 and Go 1.27.4 arm64. FerretDB 1.24.0 and two PostgreSQL 16.16 instances shared a local Docker VM with 2 CPUs and 8 GiB RAM.
