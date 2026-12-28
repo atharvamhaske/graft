@@ -1,0 +1,68 @@
+package main
+
+import (
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"go.mongodb.org/mongo-driver/v2/bson"
+)
+
+func TestAsyncCommitRejected(t *testing.T) {
+	coll, conn := integrationSource(t)
+	ctx, name := t.Context(), coll.Name()
+	if _, err := coll.InsertOne(ctx, bson.M{"_id": 1}); err != nil {
+		t.Fatal(err)
+	}
+	dsn, err := url.Parse(os.Getenv("DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := dsn.Query()
+	q.Set("synchronous_commit", "off")
+	dsn.RawQuery = q.Encode()
+	t.Setenv("DATABASE_URL", dsn.String())
+	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+pgx.Identifier{"public", name}.Sanitize())
+	if _, _, err := migrate(ctx, "graft_test", name, name); err == nil || !strings.Contains(err.Error(), "synchronous_commit") {
+		t.Fatalf("unsafe commit allowed: %v", err)
+	}
+}
+
+func TestUnloggedResumeRejected(t *testing.T) {
+	coll, conn := integrationSource(t)
+	ctx, name := t.Context(), coll.Name()
+	t.Setenv("GRAFT_BATCH_ROWS", "1")
+	if _, err := coll.InsertMany(ctx, []any{bson.M{"_id": 1, "qty": 1}, bson.M{"_id": 2, "qty": "bad"}}); err != nil {
+		t.Fatal(err)
+	}
+	run := func() error { _, _, err := migrate(ctx, "graft_test", name, name, "qty:bigint"); return err }
+	if err := run(); err == nil || !strings.Contains(err.Error(), "qty") {
+		t.Fatal(err)
+	}
+	var stage string
+	if err := conn.QueryRow(ctx, "SELECT stage FROM graft_checkpoints WHERE target=$1", name).Scan(&stage); err != nil {
+		t.Fatal(err)
+	}
+	table := pgx.Identifier{"public", stage}.Sanitize()
+	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+table)
+	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+pgx.Identifier{"public", name}.Sanitize())
+	defer conn.Exec(ctx, "DELETE FROM graft_checkpoints WHERE target=$1", name)
+	defer conn.Exec(ctx, "DELETE FROM graft_completions WHERE target=$1", name)
+	if _, err := coll.UpdateOne(ctx, bson.M{"_id": 2}, bson.M{"$set": bson.M{"qty": 2}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, "ALTER TABLE "+table+" SET UNLOGGED"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err == nil || !strings.Contains(err.Error(), "WAL") {
+		t.Fatalf("unsafe resume: %v", err)
+	}
+	if _, err := conn.Exec(ctx, "ALTER TABLE "+table+" SET LOGGED"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+}

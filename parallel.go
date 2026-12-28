@@ -219,6 +219,9 @@ func (p copyPlan) parallel(ctx context.Context, conn *pgx.Conn, target string, p
 }
 
 func (p copyPlan) copyRange(ctx context.Context, worker *pgx.Conn, target string, r *idRange) error {
+	if err := requireWAL(ctx, worker, p.table.Sanitize(), "public.graft_ranges"); err != nil {
+		return err
+	}
 	cursor, err := p.open(ctx, *r)
 	if err != nil {
 		return err

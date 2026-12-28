@@ -102,6 +102,13 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		return 0, 0, err
 	}
 	defer conn.Close(context.Background())
+	var metadata []string
+	if batch > 0 {
+		metadata = []string{"public.graft_checkpoints", "public.graft_completions", "public.graft_ranges"}
+	}
+	if err := requireWAL(ctx, conn, metadata...); err != nil {
+		return 0, 0, err
+	}
 	if role != "worker" {
 		if err := reserveTarget(ctx, conn, name, batch > 0); err != nil {
 			return 0, 0, err
@@ -191,6 +198,9 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			return 0, 0, err
 		}
 		table, copied, idKind = stage, n, key.Type
+		if err := requireWAL(ctx, conn, table.Sanitize()); err != nil {
+			return 0, 0, err
+		}
 
 		if workers > 1 {
 			ranges, err = loadRanges(ctx, conn, name)

@@ -42,7 +42,12 @@ func openCapture(ctx context.Context, url, db, collection, role string) (*captur
 		conn.Close(context.Background())
 		return nil, fmt.Errorf("source PostgreSQL and FerretDB roles must match")
 	}
-	return &capture{conn: conn, source: pgx.Identifier{db, physical}.Sanitize(), keep: true}, nil
+	source := pgx.Identifier{db, physical}.Sanitize()
+	if err := requireWAL(ctx, conn, source); err != nil {
+		conn.Close(context.Background())
+		return nil, fmt.Errorf("source: %w", err)
+	}
+	return &capture{conn: conn, source: source, keep: true}, nil
 }
 
 func (c *capture) count(ctx context.Context) (int64, error) {
@@ -60,6 +65,9 @@ func (c *capture) start(ctx context.Context, durableID string, mode captureMode)
 	c.journal = pgx.Identifier{"public", name}.Sanitize()
 	c.function = "pg_temp.graft_changed"
 	if durableID != "" {
+		if err := requireWAL(ctx, c.conn, c.journal); err != nil {
+			return err
+		}
 		c.function = c.journal
 	}
 	keep := durableID != "" && mode != captureCleanup
