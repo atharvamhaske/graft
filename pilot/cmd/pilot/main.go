@@ -24,8 +24,16 @@ func main() {
 }
 
 func execute(ctx context.Context) (err error) {
+	if len(os.Args) == 3 {
+		switch os.Args[1] {
+		case "record":
+			return recordSearch(ctx, os.Args[2], os.Environ(), os.Stdout)
+		case "replay":
+			return replaySearch(ctx, os.Args[2], os.Stdout)
+		}
+	}
 	if len(os.Args) != 2 {
-		return errors.New("usage: pilot local|sprite|serve|check")
+		return errors.New("usage: pilot local|sprite|serve|check|record FILE|replay FILE")
 	}
 	mode := os.Args[1]
 	if mode == "check" {

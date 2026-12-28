@@ -164,6 +164,16 @@ func (g *gateway) archive(ctx context.Context, id string, data []byte) (string, 
 	return receipt.Entries[0].ID, nil
 }
 
+const searchPath = "/namespaces/graft/documents/search"
+
+type searchResult struct {
+	Matches []struct {
+		Signature string `json:"signature"`
+		Action    string `json:"action"`
+		Verified  bool   `json:"verified"`
+	} `json:"matches"`
+}
+
 func (g *gateway) recall(ctx context.Context) (bool, error) {
 	query := map[string]any{
 		"score_by":       []map[string]any{{"type": "embed", "fields": []string{"text"}, "query": signature}},
@@ -174,16 +184,11 @@ func (g *gateway) recall(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	raw, err := g.request(ctx, http.MethodPost, g.pine, "/namespaces/graft/documents/search", "application/json", data)
+	raw, err := g.request(ctx, http.MethodPost, g.pine, searchPath, "application/json", data)
 	if err != nil {
 		return false, err
 	}
-	var result struct {
-		Matches []struct {
-			Signature, Action string
-			Verified          bool
-		}
-	}
+	var result searchResult
 	if json.Unmarshal(raw, &result) != nil || result.Matches == nil {
 		return false, errors.New("invalid Pinecone search result")
 	}
