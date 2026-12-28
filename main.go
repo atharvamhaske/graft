@@ -73,6 +73,10 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			return 0, 0, fmt.Errorf("parallel copy requires GRAFT_BATCH_ROWS")
 		}
 	}
+	runID := os.Getenv("GRAFT_RUN_ID")
+	if runID != "" && (batch == 0 || !validIdentifier(runID)) {
+		return 0, 0, fmt.Errorf("GRAFT_RUN_ID requires batching and a nonblank ID of at most 63 bytes")
+	}
 	role := os.Getenv("GRAFT_ROLE")
 	if role != "" && ((role != "coordinator" && role != "worker") || workers < 2) {
 		return 0, 0, fmt.Errorf("GRAFT_ROLE requires coordinator or worker and at least two ranges via GRAFT_WORKERS")
@@ -189,7 +193,21 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		}
 		if stage == nil {
 			err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-				return verify(ctx, tx, table, coll, cols, expected, signature[:])
+				if runID == "" {
+					return verify(ctx, tx, table, coll, cols, expected, signature[:])
+				}
+				if _, err := tx.Exec(ctx, "LOCK TABLE "+table.Sanitize()+" IN SHARE MODE"); err != nil {
+					return err
+				}
+				err := tx.QueryRow(ctx, `SELECT expected FROM public.graft_completions
+ WHERE target=$1 AND relation=to_regclass($2) AND signature=$3 AND run_id=$4`, name, table.Sanitize(), signature[:], runID).Scan(&expected)
+				if err == pgx.ErrNoRows {
+					return fmt.Errorf("target %q exists without a matching run receipt", name)
+				}
+				if err != nil {
+					return err
+				}
+				return verifyCount(ctx, tx, table, expected)
 			})
 			if err == nil && durableID != "" {
 				e := changes.start(ctx, durableID, captureCleanup)
@@ -200,7 +218,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 				changes = nil
 			}
 			if err == nil {
-				log.Printf("verified previously published table %q (%d rows)", name, expected)
+				log.Printf("confirmed previously published table %q (%d rows)", name, expected)
 				if role == "coordinator" {
 					return expected, 0, nil
 				}
@@ -475,7 +493,15 @@ func checkpoint(ctx context.Context, conn *pgx.Conn, name string, schema targetS
 			return err
 		}
 		_, err = tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS public.graft_completions (
- target text PRIMARY KEY, relation oid NOT NULL, signature bytea NOT NULL, expected bigint NOT NULL)`)
+ target text PRIMARY KEY, relation oid NOT NULL, signature bytea NOT NULL, expected bigint NOT NULL, run_id text)`)
+		if err != nil {
+			return err
+		}
+		var hasRunID bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.graft_completions'::regclass AND attname='run_id' AND NOT attisdropped)`).Scan(&hasRunID)
+		if err == nil && !hasRunID {
+			_, err = tx.Exec(ctx, `ALTER TABLE public.graft_completions ADD COLUMN IF NOT EXISTS run_id text`)
+		}
 		if err != nil || exists {
 			return err
 		}
@@ -518,6 +544,17 @@ func checkpoint(ctx context.Context, conn *pgx.Conn, name string, schema targetS
 	return pgx.Identifier{"public", stage}, copied, last, err
 }
 
+func verifyCount(ctx context.Context, tx pgx.Tx, table pgx.Identifier, expected int64) error {
+	var actual int64
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+table.Sanitize()).Scan(&actual); err != nil {
+		return err
+	}
+	if actual != expected {
+		return fmt.Errorf("staged %d rows, expected %d", actual, expected)
+	}
+	return nil
+}
+
 func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Collection, cols []column, expected int64, signature []byte) error {
 	if _, err := tx.Exec(ctx, "LOCK TABLE "+table.Sanitize()+" IN SHARE MODE"); err != nil {
 		return err
@@ -533,12 +570,8 @@ func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Co
 			return fmt.Errorf("target %q exists without a matching completion record", table[1])
 		}
 	}
-	var actual int64
-	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+table.Sanitize()).Scan(&actual); err != nil {
+	if err := verifyCount(ctx, tx, table, expected); err != nil {
 		return err
-	}
-	if actual != expected {
-		return fmt.Errorf("staged %d rows, expected %d", actual, expected)
 	}
 	cursor, err := coll.Find(ctx, bson.D{})
 	if err != nil {
@@ -661,9 +694,9 @@ func publish(ctx context.Context, tx pgx.Tx, table pgx.Identifier, name string, 
 	tag, err := tx.Exec(ctx, `WITH published AS (
  DELETE FROM public.graft_checkpoints WHERE target=$1 AND stage=$2
  RETURNING target,signature)
- INSERT INTO public.graft_completions(target,relation,signature,expected)
- SELECT target,to_regclass($3),signature,$4 FROM published
- ON CONFLICT (target) DO UPDATE SET relation=excluded.relation,signature=excluded.signature,expected=excluded.expected`, name, table[1], pgx.Identifier{"public", name}.Sanitize(), expected)
+ INSERT INTO public.graft_completions(target,relation,signature,expected,run_id)
+ SELECT target,to_regclass($3),signature,$4,$5 FROM published
+ ON CONFLICT (target) DO UPDATE SET relation=excluded.relation,signature=excluded.signature,expected=excluded.expected,run_id=excluded.run_id`, name, table[1], pgx.Identifier{"public", name}.Sanitize(), expected, os.Getenv("GRAFT_RUN_ID"))
 	if err == nil && tag.RowsAffected() != 1 {
 		return fmt.Errorf("missing publication checkpoint for %q", name)
 	}

@@ -66,6 +66,8 @@ Keep writes paused across retries. Leave the staging table and checkpoint untouc
 
 If a retry finds the published table, Graft checks its PostgreSQL object ID, migration signature and expected count, then verifies all rows against the paused source. A successful retry reports zero newly copied rows. Existing tables without a matching completion record are refused. Keep the completion record while retries are possible.
 
+For a batched run, set `GRAFT_RUN_ID` to a unique ID that stays the same across retries. Publication stores that ID in the same transaction as the rename. If the pod dies after commit, a retry checks the ID, migration signature, table identity and stored row count under a share lock. It can finish cleanup after new source writes. It acknowledges the snapshot that passed verification at publication. It cannot detect later edits that preserve the destination row count. Keep the destination read-only through handoff and never reuse a run ID. Source access is still required. The first upgrade adds a nullable column to the completion table and requires table ownership.
+
 ## Partitioned destination
 
 Set `GRAFT_PARTITIONS` from 2 to 1,024 to create a PostgreSQL hash-partitioned table on the typed binary ID. The default is 1 ordinary table. Keep the count identical across processes and retries. This setting is independent of copy workers and ID ranges. Query the published parent normally.

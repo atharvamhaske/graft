@@ -363,3 +363,41 @@ func TestBusyTarget(t *testing.T) {
 		t.Fatalf("batched competitor: %v", err)
 	}
 }
+
+func TestPublishedRunRetry(t *testing.T) {
+	coll, conn := integrationSource(t)
+	ctx, name := t.Context(), coll.Name()
+	t.Setenv("GRAFT_BATCH_ROWS", "2")
+	t.Setenv("GRAFT_RUN_ID", "first")
+	run := func() error { _, _, err := migrate(ctx, "graft_test", name, name, "qty:bigint"); return err }
+	if _, err := coll.InsertOne(ctx, bson.M{"_id": 1, "qty": 3}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	table := pgx.Identifier{"public", name}.Sanitize()
+	defer conn.Exec(ctx, "DROP TABLE "+table)
+	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	if _, err := coll.InsertOne(ctx, bson.M{"_id": 2, "qty": 4}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err != nil {
+		t.Fatalf("retry after source advanced: %v", err)
+	}
+	var count int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("published table changed: %d %v", count, err)
+	}
+	t.Setenv("GRAFT_RUN_ID", "other")
+	if err := run(); err == nil {
+		t.Fatal("accepted another migration's receipt")
+	}
+	t.Setenv("GRAFT_RUN_ID", "first")
+	if _, err := conn.Exec(ctx, "TRUNCATE "+table); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err == nil {
+		t.Fatal("accepted truncated table")
+	}
+}
