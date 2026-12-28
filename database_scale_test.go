@@ -73,6 +73,12 @@ func TestDatabaseShard(t *testing.T) {
 	if os.Getenv("GRAFT_TEST_DATABASE_URL") == "" || os.Getenv("GRAFT_TEST_FERRETDB_URI") == "" {
 		t.Fatal("set both test database connections")
 	}
+	var elapsed time.Duration
+	t.Cleanup(func() {
+		if !t.Failed() && !t.Skipped() {
+			t.Logf("graft-shard job=%s index=%d verified_bytes=%d rows=%d migration=%s", os.Getenv("GRAFT_BENCH_JOB_UID"), index, target, end-first, elapsed)
+		}
+	})
 	coll, conn := integrationSource(t)
 	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -96,7 +102,7 @@ func TestDatabaseShard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	elapsed := time.Since(start)
+	elapsed = time.Since(start)
 	table := pgx.Identifier{"public", name}.Sanitize()
 	defer func() {
 		// Cancelling a streaming query can close its connection.
@@ -144,5 +150,4 @@ func TestDatabaseShard(t *testing.T) {
 	if checked != target {
 		t.Fatalf("verified %d bytes, expected %d", checked, target)
 	}
-	t.Logf("index=%d verified_bytes=%d rows=%d migration=%s", index, checked, n, elapsed)
 }
