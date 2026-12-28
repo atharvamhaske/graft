@@ -203,6 +203,31 @@ The median improved by 7% in documents per second. The run times overlap. Measur
 
 We killed a restore process after 7,523 rows had committed. The target remained hidden. The retry resumed at chunk 1 and published 80,000 unique IDs with no checkpoint left. To test a missing middle chunk separately, set `GRAFT_TEST_S3_URI` to a disposable writable prefix and run `go test -v -count=1 -run '^TestRestoreMissingChunkResume$'` with the same test database.
 
+### Concurrent S3 downloads
+
+Try four downloads when the restore spends time waiting for the object store. Keep one when memory is tight. The writer commits chunks in order, and verification reads the snapshot again in the same order.
+
+On an Apple M5, we staged 96,000 orders from FerretDB 1.24 to local SeaweedFS. Each order had an integer ID, a quantity and a 1 KiB string. The snapshot held 102,336,000 BSON bytes in 13 chunks. We ran the restore CLI against PostgreSQL 16, mapping `qty:bigint`. For the delayed runs a local Go proxy waited 150 ms before forwarding each chunk GET. This simulates latency only.
+
+| Connection | Downloads | Median time | Verified docs/s | Median peak RSS |
+|---|---|---:|---:|---:|
+| Local | Previous build (`35bad45`) | 1.24 s | 77,419 | 78.9 MiB |
+| Local | 1 | 1.18 s | 81,356 | 79.2 MiB |
+| Local | 4 | 1.09 s | 88,073 | 127.7 MiB |
+| Delayed | Previous build (`35bad45`) | 4.76 s | 20,168 | 61.9 MiB |
+| Delayed | 1 | 4.37 s | 21,968 | 61.9 MiB |
+| Delayed | 4 | 1.72 s | 55,814 | 100.4 MiB |
+
+Each row summarizes three runs. The previous build downloaded ahead only during copying. The current build also downloads ahead during verification. We measured elapsed time and peak resident memory with macOS `/usr/bin/time -l`. A separate full join against the previous build's restore found zero differences across all 18 runs in IDs, BSON, JSON text and quantity.
+
+To compare download counts on your own snapshot, use the test variables from [Verified S3 restore](#verified-s3-restore). The Go benchmark omits CLI startup and column mappings.
+
+```sh
+for n in 1 4; do
+  GRAFT_S3_DOWNLOADS=$n go test -run '^$' -bench '^BenchmarkSnapshotRestore$' -benchtime=1x -count=3
+done
+```
+
 ### Partitioned S3 restore
 
 Use partitions when a single PostgreSQL table would grow too large. The ordinary table was fastest for this local sample. Graft still uses one writer for the whole restore.

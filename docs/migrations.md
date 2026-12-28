@@ -103,7 +103,11 @@ Keep writes paused until staging succeeds. Graft reads in ID order, which can re
 
 The final manifest records the row and chunk counts and a hash of all chunk digests in order. A retry scans the source again. It reuses identical chunks and stops if a chunk changed.
 
-Restore uses one PostgreSQL writer and creates an ordinary table by default. While PostgreSQL writes a chunk, Graft downloads and checks the next one. This can hold one extra chunk in memory. The writer commits each chunk and its checkpoint together in order. Rerun the same command to resume. Graft reads the full snapshot again and checks the ordered digest, BSON, JSON, mapped values and row count. A completed restore verifies the published table on retry.
+Restore uses one PostgreSQL writer and creates an ordinary table by default. The writer commits each chunk and its checkpoint together in order. Rerun the same command to resume. Graft reads the full snapshot again and checks the ordered digest, BSON, JSON, mapped values and row count. A completed restore verifies the published table on retry.
+
+If the object store responds slowly, try `GRAFT_S3_DOWNLOADS=4`. The [download benchmark](benchmarks.md#concurrent-s3-downloads) compares one and four downloads. The default is one and the limit is eight. You can change this setting on retry.
+
+Each downloader can hold one extra chunk during copying and verification. Four downloaders plus the current chunk can hold about 40 MiB of typical BSON payloads or up to 80 MiB with large documents. Allow additional memory for buffers, conversion and PostgreSQL verification. A slow or missing chunk holds up later commits, even if those downloads finished first.
 
 For a large destination, choose the [partition count](#partitioned-destination) when you restore. You can reuse the same snapshot for different tables. Keep the count fixed when retrying the same table. For restores started on older versions, leave `GRAFT_PARTITIONS` unset or set it to 1.
 
