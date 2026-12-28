@@ -34,6 +34,10 @@ func main() {
 		log.Fatal(err)
 	}
 	elapsed := time.Since(start)
+	if os.Getenv("GRAFT_ROLE") == "coordinator" {
+		fmt.Printf("verified %d destination rows in %s\n", n, elapsed)
+		return
+	}
 	fmt.Printf("%d rows, %d BSON bytes in %s (%.2f MiB/s)\n", n, size, elapsed, float64(size)/(1<<20)/elapsed.Seconds())
 }
 
@@ -61,6 +65,10 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		if workers > 1 && batch == 0 {
 			return 0, 0, fmt.Errorf("parallel copy requires GRAFT_BATCH_ROWS")
 		}
+	}
+	role := os.Getenv("GRAFT_ROLE")
+	if role != "" && ((role != "coordinator" && role != "worker") || workers < 2) {
+		return 0, 0, fmt.Errorf("GRAFT_ROLE requires coordinator or worker and at least two ranges via GRAFT_WORKERS")
 	}
 	liveURL := os.Getenv("GRAFT_SOURCE_PG")
 	reader := os.Getenv("GRAFT_READER")
@@ -94,8 +102,10 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		return 0, 0, err
 	}
 	defer conn.Close(context.Background())
-	if err := reserveTarget(ctx, conn, name, batch > 0); err != nil {
-		return 0, 0, err
+	if role != "worker" {
+		if err := reserveTarget(ctx, conn, name, batch > 0); err != nil {
+			return 0, 0, err
+		}
 	}
 	var expected int64
 	var changes *capture
@@ -112,8 +122,10 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 				log.Printf("capture cleanup failed for %s: %v", changes.journal, err)
 			}
 		}()
-		expected, err = changes.count(ctx)
-	} else {
+		if role != "worker" {
+			expected, err = changes.count(ctx)
+		}
+	} else if role != "worker" {
 		expected, err = coll.CountDocuments(ctx, bson.D{})
 	}
 	if err != nil {
@@ -127,6 +139,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		definitions = append(definitions, pgx.Identifier{col.name}.Sanitize()+" "+col.sqlType)
 	}
 	schema := " (" + strings.Join(definitions, ", ") + ")"
+	plan := copyPlan{direct: direct, changes: changes, coll: coll, fields: fields, cols: cols, batch: batch}
 	var single idRange
 	var copied int64
 	var idKind bson.Type
@@ -142,7 +155,13 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		if direct {
 			parts = append(parts, "postgres")
 		}
+		if role != "" {
+			parts = append(parts, "distributed")
+		}
 		signature := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+		if role == "worker" {
+			return plan.work(ctx, conn, name, signature[:])
+		}
 		if liveURL != "" {
 			durableID = fmt.Sprintf("%x", signature[:16])
 		}
@@ -164,6 +183,9 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			}
 			if err == nil {
 				log.Printf("verified previously published table %q (%d rows)", name, expected)
+				if role == "coordinator" {
+					return expected, 0, nil
+				}
 			}
 			return 0, 0, err
 		}
@@ -182,10 +204,18 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			return 0, 0, err
 		}
 	}
-	plan := copyPlan{direct: direct, changes: changes, coll: coll, table: table, fields: fields, cols: cols, batch: batch}
+	plan.table = table
 	var count, size int64
 	var scan batchScan
-	if workers > 1 {
+	if role == "coordinator" {
+		if _, err := plan.rangePlan(ctx, conn, name, workers, expected, copied); err != nil {
+			return 0, 0, err
+		}
+		copied, err = waitRanges(ctx, conn, name)
+		if err != nil {
+			return 0, 0, err
+		}
+	} else if workers > 1 {
 		count, size, err = plan.parallel(ctx, conn, name, workers, expected, copied)
 		if err != nil {
 			return 0, 0, err
@@ -265,6 +295,9 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		if err != nil {
 			return count, size, fmt.Errorf("destination published but capture cleanup failed: %w", err)
 		}
+	}
+	if role == "coordinator" {
+		return expected, 0, nil
 	}
 	return count, size, nil
 }

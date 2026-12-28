@@ -12,7 +12,7 @@ go run . shop orders orders_import customer:text qty:bigint paid:boolean price:d
 
 Optional `FIELD:TYPE` arguments add columns with the same names as top-level BSON fields. Use `text` for strings, `bigint` for 32-bit or 64-bit integers, `boolean` for booleans and `double` for doubles. Missing fields and explicit nulls both produce SQL NULL. A type mismatch aborts the copy. Omit mappings to keep just the three base columns.
 
-The source needs list, count and read access. The destination needs permission to create tables in `public`. Graft streams rows through PostgreSQL COPY. By default, table creation, data and verification share a transaction. A failure before commit rolls back the table. If the connection drops during commit, check the destination before retrying. Existing tables are never replaced. All modes hold a PostgreSQL session advisory lock per destination table. Use a direct connection or session pooling. A competing copy fails with a busy error. If a checkpoint remains, resume with batching enabled.
+The source needs list, count and read access. The destination needs permission to create tables in `public`. Graft streams rows through PostgreSQL COPY. By default, table creation, data and verification share a transaction. A failure before commit rolls back the table. If the connection drops during commit, check the destination before retrying. Existing tables are never replaced. Each publisher holds a PostgreSQL session advisory lock per destination table. Use a direct connection or session pooling. A competing copy fails with a busy error. If a checkpoint remains, resume with batching enabled.
 
 Before publication Graft rereads the source in batches, matches each ID, checks SHA-256 digests of the raw BSON and canonical JSON, and compares each mapped value. A Go producer reads and hashes the next batch while one SQL consumer checks the previous batch in the publishing transaction. An unbuffered channel limits read-ahead to one batch. Either side cancels the other on failure. A mismatch stops publication.
 
@@ -43,6 +43,22 @@ GRAFT_WORKERS=4 GRAFT_BATCH_ROWS=2000 go run . shop orders orders_import custome
 The default is one worker. Set 2 to 32 workers with batching to divide an ordered scan of IDs into non-overlapping ranges. Online copies calculate the boundaries in the source PostgreSQL database and return only the split keys. Paused copies scan IDs through FerretDB. Each worker uses a separate source cursor and PostgreSQL connection. Budget for the coordinator connection too. The extra ID scan and database contention can slow smaller imports. Compare worker counts with the migration benchmark below.
 
 Each batch commits its rows and range checkpoint together. Resume with the same worker count. Graft reuses the boundaries in `public.graft_ranges`, skips finished ranges and removes the range records when publishing. Verification and online change replay run once after all workers finish.
+
+## Distributed copy
+
+Run one coordinator and one or more worker processes with identical arguments, connection URLs, reader and range count. Set `GRAFT_WORKERS` to the total number of ranges (2 to 32). Each worker claims one unfinished range at a time. The number of worker processes can change during recovery.
+
+```sh
+export GRAFT_BATCH_ROWS=2000 GRAFT_WORKERS=12
+# Run once
+GRAFT_ROLE=coordinator ./graft shop orders orders_import customer:text qty:bigint
+# Run in each worker pod
+GRAFT_ROLE=worker ./graft shop orders orders_import customer:text qty:bigint
+```
+
+Workers wait for the plan and use session advisory locks on the destination. Losing a worker connection releases its range. Another worker resumes from the last committed batch. Workers can finish staging while the coordinator is down. Only the coordinator can reconcile changes, verify and publish. Restart it with the same settings. Worker success alone does not mean the destination is ready.
+
+For Kubernetes, use separate Jobs with the same importer image and Secret. Set worker Job parallelism and completions to the desired pod count. Set a Job deadline appropriate to the dataset because a missing coordinator or exhausted worker retries can leave the other Job waiting. The operator currently creates a single-process Job.
 
 ## Experimental online copy
 

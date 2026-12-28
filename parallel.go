@@ -28,13 +28,13 @@ func (p copyPlan) rangePlan(ctx context.Context, conn *pgx.Conn, target string, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := conn.Query(ctx, "SELECT part,lower_id,upper_id,last_id,copied,done FROM public.graft_ranges WHERE target=$1 ORDER BY part", target)
+	rows, err := conn.Query(ctx, "SELECT r.part,r.lower_id,r.upper_id,r.last_id,r.copied,r.done,c.copied FROM public.graft_ranges r JOIN public.graft_checkpoints c USING(target) WHERE target=$1 ORDER BY part", target)
 	if err != nil {
 		return nil, err
 	}
 	parts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (idRange, error) {
 		var r idRange
-		err := row.Scan(&r.number, &r.lower, &r.upper, &r.last, &r.copied, &r.done)
+		err := row.Scan(&r.number, &r.lower, &r.upper, &r.last, &r.copied, &r.done, &copied)
 		return r, err
 	})
 	if err != nil {
@@ -216,47 +216,7 @@ func (p copyPlan) parallel(ctx context.Context, conn *pgx.Conn, target string, w
 				return err
 			}
 			defer worker.Close(context.Background())
-			cursor, err := p.open(ctx, *r)
-			if err != nil {
-				return err
-			}
-			defer cursor.close(context.Background())
-			scan := batchScan{cursor: cursor, encoder: newRowEncoder()}
-			if len(r.last) > 0 {
-				scan.kind = bson.Type(r.last[0])
-			}
-			for !r.done {
-				err = pgx.BeginFunc(ctx, worker, func(tx pgx.Tx) error {
-					n, key, err := scan.copy(ctx, tx, p)
-					if err != nil {
-						return err
-					}
-					if n > 0 {
-						r.last = key
-					}
-					tag, err := tx.Exec(ctx, `UPDATE public.graft_ranges SET copied=copied+$3,last_id=$4,done=$5
- WHERE target=$1 AND part=$2 AND copied=$6 AND NOT done`, target, r.number, n, r.last, scan.done, r.copied+r.rows)
-					if err != nil {
-						return err
-					}
-					if tag.RowsAffected() != 1 {
-						return fmt.Errorf("stale checkpoint for range %d", r.number)
-					}
-					if n > 0 {
-						if _, err := tx.Exec(ctx, "UPDATE public.graft_checkpoints SET copied=copied+$2,last_id=$3 WHERE target=$1", target, n, key); err != nil {
-							return err
-						}
-					}
-					r.rows += n
-					r.done = scan.done
-					return nil
-				})
-				if err != nil {
-					return fmt.Errorf("range %d: %w", r.number, err)
-				}
-			}
-			r.size = scan.size
-			return nil
+			return p.copyRange(ctx, worker, target, r)
 		})
 	}
 	if err := group.Wait(); err != nil {
@@ -268,4 +228,48 @@ func (p copyPlan) parallel(ctx context.Context, conn *pgx.Conn, target string, w
 		size += r.size
 	}
 	return count, size, nil
+}
+
+func (p copyPlan) copyRange(ctx context.Context, worker *pgx.Conn, target string, r *idRange) error {
+	cursor, err := p.open(ctx, *r)
+	if err != nil {
+		return err
+	}
+	defer cursor.close(context.Background())
+	scan := batchScan{cursor: cursor, encoder: newRowEncoder()}
+	if len(r.last) > 0 {
+		scan.kind = bson.Type(r.last[0])
+	}
+	for !r.done {
+		err = pgx.BeginFunc(ctx, worker, func(tx pgx.Tx) error {
+			n, key, err := scan.copy(ctx, tx, p)
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				r.last = key
+			}
+			tag, err := tx.Exec(ctx, `UPDATE public.graft_ranges SET copied=copied+$3,last_id=$4,done=$5
+ WHERE target=$1 AND part=$2 AND copied=$6 AND NOT done`, target, r.number, n, r.last, scan.done, r.copied+r.rows)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return fmt.Errorf("stale checkpoint for range %d", r.number)
+			}
+			if n > 0 {
+				if _, err := tx.Exec(ctx, "UPDATE public.graft_checkpoints SET copied=copied+$2,last_id=$3 WHERE target=$1", target, n, key); err != nil {
+					return err
+				}
+			}
+			r.rows += n
+			r.done = scan.done
+			return nil
+		})
+		if err != nil {
+			return fmt.Errorf("range %d: %w", r.number, err)
+		}
+	}
+	r.size = scan.size
+	return nil
 }
