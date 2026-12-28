@@ -271,6 +271,12 @@ func workerJob(m *unstructured.Unstructured, name, image, role string) (*unstruc
 		},
 	}
 	if role == "worker" {
+		labels := map[string]string{"graft.atharvamhaske.dev/worker-group": string(m.GetUID())}
+		job.Spec.Template.Labels = labels
+		job.Spec.Template.Spec.TopologySpreadConstraints = []core.TopologySpreadConstraint{{
+			MaxSkew: 1, TopologyKey: core.LabelHostname, WhenUnsatisfiable: core.ScheduleAnyway,
+			LabelSelector: &meta.LabelSelector{MatchLabels: labels},
+		}}
 		job.Spec.Parallelism = new(int32(spec.WorkerPods))
 		job.Spec.Completions = new(int32(spec.WorkerPods))
 	}

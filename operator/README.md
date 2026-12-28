@@ -15,7 +15,7 @@ kubectl apply -f operator.yaml
 kubectl rollout status deployment/graft-operator
 ```
 
-Edit [example.yaml](example.yaml). By default, pause source writes through successful verification. By default one Job runs one importer process with `spec.batchRows` set to 2,000. Set `spec.workers` from 1 to 32 to control concurrent ID ranges inside that process. Keep the worker count and connection URLs unchanged on retry.
+Edit [example.yaml](example.yaml). For a paused copy, stop writes through successful verification. By default one Job runs one importer process with `spec.batchRows` set to 2,000. Set `spec.workers` from 1 to 32 to control concurrent ID ranges inside that process. Keep the worker count and connection URLs unchanged on retry.
 
 ## Distributed copy
 
@@ -27,6 +27,8 @@ Add these fields under `spec` to run one coordinator and three worker pods acros
 ```
 
 Use an importer image with distributed roles (commit `37fa834` or later). Set `workers` from 2 to 32 and `workerPods` from 1 to the range count. Omit `workerPods` for a single process. Keep the range count fixed when resuming. The pod count may change.
+
+Kubernetes prefers to spread workers of the same migration across hostnames. This is a preference, so workers can share a host when capacity is limited. A frozen node can hold database locks until PostgreSQL detects a lost session. Test connection and idle transaction timeouts against your workload.
 
 The coordinator Job in `status.jobName` plans ranges, verifies and publishes. The parallel Job in `status.workerJobName` claims ranges using PostgreSQL session locks. A disconnected worker releases its range for another pod to resume. Worker completion alone cannot mark a migration successful.
 

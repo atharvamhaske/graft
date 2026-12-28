@@ -182,6 +182,16 @@ func TestDistributedJobs(t *testing.T) {
 				if !slices.Contains(env, core.EnvVar{Name: "GRAFT_ROLE", Value: role}) {
 					t.Fatalf("missing %s role", role)
 				}
+				spread := job.Spec.Template.Spec.TopologySpreadConstraints
+				if role == "coordinator" && len(spread) != 0 {
+					t.Fatal("coordinator must not count toward worker placement")
+				}
+				if role == "worker" {
+					const key = "graft.atharvamhaske.dev/worker-group"
+					if len(spread) != 1 || spread[0].TopologyKey != core.LabelHostname || spread[0].WhenUnsatisfiable != core.ScheduleAnyway || spread[0].MaxSkew != 1 || spread[0].LabelSelector == nil || spread[0].LabelSelector.MatchLabels[key] != "123" || job.Spec.Template.Labels[key] != "123" {
+						t.Fatal("expected per-migration worker spread")
+					}
+				}
 				if role == "worker" && (*job.Spec.Parallelism != 3 || *job.Spec.Completions != 3) {
 					t.Fatal("worker pod count")
 				}
