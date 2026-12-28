@@ -75,6 +75,8 @@ One operation copies and verifies one document. These are medians from three run
 
 Sequential verification does each step in order. Pipelining lets Graft prepare the next checks while PostgreSQL runs earlier ones. Four workers were fastest here, about 13% ahead of the sequential run. [Reproduce the benchmark](docs/benchmarks.md#sequential-vs-concurrent-on-apple-m5).
 
+Larger tests cover a [five-million-order restart](docs/benchmarks.md#five-million-orders-with-a-forced-restart) and a [64 GiB synthetic snapshot stream](docs/benchmarks.md#large-snapshot-stream-on-a-mac).
+
 ## Documentation
 
 [Browse all guides](docs/README.md) · [Deploy on premises, GKE or EKS](docs/deployment.md) · [Recover a migration](docs/README.md#recover-a-migration) · [WAL and ACID](docs/HLD.md#wal-and-source-changes) · [Tests and benchmarks](docs/benchmarks.md)

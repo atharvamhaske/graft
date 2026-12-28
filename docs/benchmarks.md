@@ -240,6 +240,23 @@ go test -race -count=1 -timeout=15m -v -run '^TestKindVolumeLoss$' .
 
 The local run used FerretDB 1.24, PostgreSQL 16 and SeaweedFS on the same Mac. All 200,000 rows matched. This tests recovery from a completed snapshot after temporary volume loss. It does not cover losing the object store, the host or changes made after staging.
 
+## Large snapshot stream on a Mac
+
+Use [TestSnapshotStream](../snapshot_stream_test.go) to exercise the S3 client with more data than fits in memory. Run from the repository root. The size is in GiB of BSON per pass.
+
+```sh
+lab=$(mktemp -d)
+go test -c -o "$lab/stream" .
+/usr/bin/time -l "$lab/stream" -test.v -test.run '^TestSnapshotStream$' \
+  -test.timeout=15m -graft.snapshot-gib=64
+```
+
+The test generates 1 KiB documents with sequential 64-bit IDs and a zero-filled payload. Four upload workers send 8 MiB chunks to a local HTTP server through the AWS SDK. The server checks each upload against bytes generated from its object key, then discards it. After publication, four downloads read regenerated chunks. Graft checks each chunk, the order of every ID and the final manifest digest.
+
+On an Apple M5 with 16 GiB RAM and Go 1.27.4, one 64 GiB run at `db718df` staged 67,108,864 documents in 8,192 chunks in 34.53 seconds. Reading and verifying them took 34.99 seconds. Peak resident memory for the client and server together was 178.8 MiB. The ordered SHA-256 digest was `53f8a602386da3b844f2871b4d2f27c466f361842541a50548b54b27478fd1b2`.
+
+This exercises the snapshot format and transfer code over loopback. It excludes database I/O, persistent object storage and cloud network latency. Use the [volume recovery test](#restore-after-losing-both-database-volumes) to check a persisted restore.
+
 ## S3 chunk memory
 
 Run `go test -run '^$' -bench '^BenchmarkSnapshotChunk$' -benchmem -count=3`. The benchmark sends one 8 MiB chunk through the AWS SDK to a local HTTP test server. Staging packs 1,024 fixed-size documents and writes the manifest. Reading fetches one object with a known length and checks its digest.
