@@ -67,7 +67,7 @@ func scanRanges(ctx context.Context, coll *mongo.Collection, workers int, stride
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
+	defer closeResource(cursor.Close)
 	parts := []idRange{{}}
 	var kind bson.Type
 	for i := int64(0); cursor.Next(ctx); i++ {
@@ -203,7 +203,7 @@ func (p copyPlan) parallel(ctx context.Context, conn *pgx.Conn, target string, p
 			if err != nil {
 				return err
 			}
-			defer worker.Close(context.Background())
+			defer closeResource(worker.Close)
 			return p.copyRange(ctx, worker, target, r)
 		})
 	}
@@ -226,7 +226,7 @@ func (p copyPlan) copyRange(ctx context.Context, worker *pgx.Conn, target string
 	if err != nil {
 		return err
 	}
-	defer cursor.close(context.Background())
+	defer closeResource(cursor.close)
 	scan := batchScan{cursor: cursor, encoder: newRowEncoder()}
 	if len(r.last) > 0 {
 		scan.kind = bson.Type(r.last[0])

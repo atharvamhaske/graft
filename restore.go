@@ -171,7 +171,7 @@ func (s snapshot) restore(ctx context.Context, name string, specs []string) erro
 	if err != nil {
 		return err
 	}
-	defer conn.Close(context.Background())
+	defer closeResource(conn.Close)
 	if err := requireWAL(ctx, conn, "public.graft_checkpoints", "public.graft_completions"); err != nil {
 		return err
 	}

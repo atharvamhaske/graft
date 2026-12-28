@@ -145,7 +145,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	if err != nil {
 		return 0, 0, err
 	}
-	defer conn.Close(context.Background())
+	defer closeResource(conn.Close)
 	var metadata []string
 	if batch > 0 {
 		metadata = []string{"public.graft_checkpoints", "public.graft_completions", "public.graft_ranges"}
@@ -171,7 +171,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		if err != nil {
 			return 0, 0, err
 		}
-		defer client.Disconnect(context.Background())
+		defer closeResource(client.Disconnect)
 		source := client.Database(db)
 		names, err := source.ListCollectionNames(ctx, bson.D{{Key: "name", Value: collection}})
 		if err != nil {
@@ -336,7 +336,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		if err != nil {
 			return 0, 0, err
 		}
-		defer cursor.close(context.Background())
+		defer closeResource(cursor.close)
 		scan = batchScan{cursor: cursor, encoder: newRowEncoder(), kind: idKind}
 	}
 	done := false
@@ -652,7 +652,7 @@ func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Co
 	if err != nil {
 		return err
 	}
-	defer cursor.Close(context.Background())
+	defer closeResource(cursor.Close)
 	return verifyStream(ctx, tx, table, cols, expected, func(ctx context.Context) (bson.Raw, error) {
 		if !cursor.Next(ctx) {
 			return nil, cursor.Err()
@@ -850,4 +850,17 @@ func (s *batchScan) copy(ctx context.Context, tx pgx.Tx, p copyPlan) (int64, []b
 	})
 	n, err := tx.CopyFrom(ctx, p.table, p.fields, rows)
 	return n, key, err
+}
+
+// Cleanup failures cannot change a committed migration's outcome.
+func closeResource(closeFn func(context.Context) error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	reportCleanup(closeFn(ctx))
+}
+
+func reportCleanup(err error) {
+	if err != nil {
+		log.Printf("resource cleanup failed: %v", err)
+	}
 }

@@ -34,16 +34,16 @@ func openCapture(ctx context.Context, url, db, collection, role string) (*captur
 	metadata := pgx.Identifier{db, "_ferretdb_database_metadata"}.Sanitize()
 	var physical, owner string
 	if err := conn.QueryRow(ctx, "SELECT _jsonb->>'table', current_user::text FROM "+metadata+" WHERE _jsonb->>'_id'=$1", collection).Scan(&physical, &owner); err != nil {
-		conn.Close(context.Background())
+		closeResource(conn.Close)
 		return nil, fmt.Errorf("resolve FerretDB collection: %w", err)
 	}
 	if owner != role {
-		conn.Close(context.Background())
+		closeResource(conn.Close)
 		return nil, fmt.Errorf("source PostgreSQL and FerretDB roles must match")
 	}
 	source := pgx.Identifier{db, physical}.Sanitize()
 	if err := requireWAL(ctx, conn, source); err != nil {
-		conn.Close(context.Background())
+		closeResource(conn.Close)
 		return nil, fmt.Errorf("source: %w", err)
 	}
 	return &capture{conn: conn, source: source, keep: true}, nil
@@ -118,7 +118,7 @@ func (c *capture) start(ctx context.Context, durableID string, mode captureMode)
 func (c *capture) close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	defer c.conn.Close(context.Background())
+	defer closeResource(c.conn.Close)
 	if c.lock != nil {
 		if err := c.lock.Rollback(ctx); err != nil {
 			return err
@@ -220,7 +220,7 @@ func (p copyPlan) reconcile(ctx context.Context, tx pgx.Tx) error {
 			}
 			return encoder.documentRow(cursor.Current, p.cols...)
 		}))
-		cursor.Close(ctx)
+		closeResource(cursor.Close)
 		if err != nil {
 			return err
 		}

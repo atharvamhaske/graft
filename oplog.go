@@ -33,9 +33,10 @@ type oplogWriter struct {
 	rows, size int
 }
 
+// bufio retains the first write error until the next checked write or Flush.
 func (w *oplogWriter) endInsert() {
 	if w.head != "" {
-		w.WriteString(";\n")
+		_, _ = w.WriteString(";\n")
 		w.head, w.rows, w.size = "", 0, 0
 	}
 }
@@ -46,9 +47,9 @@ func (w *oplogWriter) insert(head, values string) error {
 	}
 	if w.head == "" {
 		w.head = head
-		w.WriteString(head)
+		_, _ = w.WriteString(head)
 	} else {
-		w.WriteString(",\n")
+		_, _ = w.WriteString(",\n")
 	}
 	w.rows++
 	w.size += len(values)

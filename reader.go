@@ -181,7 +181,7 @@ func (p copyPlan) open(ctx context.Context, r idRange) (sourceCursor, error) {
 	}
 	rows, err := conn.Query(ctx, query, args...)
 	if err != nil {
-		conn.Close(context.Background())
+		closeResource(conn.Close)
 		return sourceCursor{}, err
 	}
 	return sourceCursor{func(context.Context) (bson.Raw, error) {

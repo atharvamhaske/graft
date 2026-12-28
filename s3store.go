@@ -36,7 +36,7 @@ func openStore(ctx context.Context, bucket string) (*objectStore, error) {
 			return nil, errors.New("invalid GRAFT_S3_ENDPOINT")
 		}
 		local := u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()
-		if u.Scheme != "https" && !(local && u.Scheme == "http") {
+		if u.Scheme != "https" && (!local || u.Scheme != "http") {
 			return nil, errors.New("GRAFT_S3_ENDPOINT requires HTTPS except on loopback")
 		}
 	}
@@ -86,7 +86,7 @@ func (s *objectStore) get(ctx context.Context, key string, maxBytes int64) ([]by
 	if err != nil {
 		return nil, err
 	}
-	defer obj.Body.Close()
+	defer func() { reportCleanup(obj.Body.Close()) }()
 	tooLarge := func() error { return fmt.Errorf("object %q exceeds %d bytes", key, maxBytes) }
 	var data bytes.Buffer
 	if n := obj.ContentLength; n != nil && *n > 0 {

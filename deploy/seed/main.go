@@ -31,7 +31,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer client.Disconnect(context.Background())
+	defer func() {
+		if err := client.Disconnect(context.Background()); err != nil {
+			log.Print("cleanup failed: ", err)
+		}
+	}()
 	if *bulk > 0 {
 		if err := seedOrders(ctx, client.Database("shop").Collection("partorders"), *bulk); err != nil {
 			log.Fatal(err)
@@ -129,7 +133,11 @@ func seedOrders(ctx context.Context, col *mongo.Collection, total int64) error {
 	if err != nil {
 		return err
 	}
-	defer cur.Close(ctx)
+	defer func() {
+		if err := cur.Close(ctx); err != nil {
+			log.Print("cleanup failed: ", err)
+		}
+	}()
 	var next int64
 	for cur.Next(ctx) {
 		want, err := bson.Marshal(order(next))

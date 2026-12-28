@@ -105,7 +105,7 @@ func readSnapshot(ctx context.Context, db, collection string, ordered bool, cons
 	if err != nil {
 		return err
 	}
-	defer client.Disconnect(context.Background())
+	defer closeResource(client.Disconnect)
 	database := client.Database(db)
 	names, err := database.ListCollectionNames(ctx, bson.D{{Key: "name", Value: collection}})
 	if err != nil {
@@ -127,7 +127,7 @@ func readSnapshot(ctx context.Context, db, collection string, ordered bool, cons
 	if err != nil {
 		return err
 	}
-	defer cursor.close(context.Background())
+	defer closeResource(cursor.close)
 	return consume(ctx, cursor, count)
 }
 
