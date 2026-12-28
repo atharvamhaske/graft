@@ -1,6 +1,9 @@
 # Allow a running phase to finish and the controller to remove its fork.
 kill_timeout = 180
 
+[env]
+  PILOT_EXTERNAL_LIMIT = "1"
+
 [build]
   dockerfile = "Dockerfile.controller"
 

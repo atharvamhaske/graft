@@ -130,3 +130,25 @@ func TestAbortOnlyCleansOwnedFork(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalLimit(t *testing.T) {
+	t.Setenv("PILOT_EXTERNAL_LIMIT", "1")
+	for _, confirmed := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		c := controller{name: "pilot-run-test", org: "test", command: func(_ context.Context, args ...string) ([]byte, error) {
+			if strings.Join(args[3:], " ") != "spend-limit pilot-run-test --json" {
+				t.Fatal("restricted controller tried to change a limit", args)
+			}
+			if !confirmed {
+				cancel()
+				return []byte(`{"sprite":"pilot-run-test","spend_limit":null}`), nil
+			}
+			return []byte(`{"sprite":"pilot-run-test","spend_limit":{"amount_cents":50,"reached":false}}`), nil
+		}}
+		err := c.limitFork(ctx)
+		cancel()
+		if (err == nil) != confirmed {
+			t.Fatalf("confirmed=%v, err=%v", confirmed, err)
+		}
+	}
+}

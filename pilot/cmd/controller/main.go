@@ -89,10 +89,36 @@ func (c *controller) fly(ctx context.Context, args ...string) ([]byte, error) {
 
 func (c *controller) limitFork(ctx context.Context) error {
 	const cents = 50
+	if os.Getenv("PILOT_EXTERNAL_LIMIT") == "1" {
+		ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		defer cancel()
+		log.Printf("waiting for workstation spending limit on %s", c.name)
+		for {
+			data, err := c.fly(ctx, "spend-limit", c.name, "--json")
+			if err != nil {
+				return fmt.Errorf("read fork spend limit: %w", err)
+			}
+			if validLimit(data, c.name, cents) {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("waiting for fork spending limit: %w", ctx.Err())
+			case <-time.After(2 * time.Second):
+			}
+		}
+	}
 	data, err := c.fly(ctx, "spend-limit", "set", c.name, fmt.Sprintf("%d.%02d", cents/100, cents%100), "--json")
 	if err != nil {
 		return fmt.Errorf("set fork spend limit: %w", err)
 	}
+	if !validLimit(data, c.name, cents) {
+		return errors.New("missing or unusable fork spend limit")
+	}
+	return nil
+}
+
+func validLimit(data []byte, name string, cents int) bool {
 	var receipt struct {
 		Sprite string
 		Limit  struct {
@@ -100,10 +126,8 @@ func (c *controller) limitFork(ctx context.Context) error {
 			Reached *bool `json:"reached"`
 		} `json:"spend_limit"`
 	}
-	if json.Unmarshal(data, &receipt) != nil || receipt.Sprite != c.name || receipt.Limit.Amount != cents || receipt.Limit.Reached == nil || *receipt.Limit.Reached {
-		return errors.New("missing or unusable fork spend limit")
-	}
-	return nil
+	return json.Unmarshal(data, &receipt) == nil && receipt.Sprite == name &&
+		receipt.Limit.Amount == cents && receipt.Limit.Reached != nil && !*receipt.Limit.Reached
 }
 
 func (c *controller) snapshot(ctx context.Context, name string) (string, error) {

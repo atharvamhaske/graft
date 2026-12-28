@@ -122,9 +122,19 @@ Keep the URL private during setup. Only publish the sanitized view once reviewed
 
 Create a dedicated Fly app with no public services or public IP. Supply PILOT_ORG and a scoped SPRITE_TOKEN to that Machine alone using Fly secrets. Build Dockerfile.controller from `pilot/` with Linux amd64 and use fly.controller.toml. Connect the agent via the [Fly private network connector](https://docs.fly.io/sprites/sprites-2/fly-private-network/) to only the controller on TCP 8081. The controller trusts the organization's private network. Run it in an isolated network without untrusted peers.
 
-Start exactly one controller Machine per run. For a new app use `fly deploy --ha=false --config fly.controller.toml --app "$CONTROLLER_APP"` to avoid a second Machine. Check the count with `fly machines list --app "$CONTROLLER_APP"` before running the agent. It accepts a single ordered sequence for four minutes and never accepts a user-selected command or target. From the agent's /opt/pilot directory with the settings above, run `./pilot sprite`. The controller checkpoints the cold template, creates a random fork and takes a fresh checkpoint on it. Only this fork is eligible for restore and cleanup. No Fly control token enters either Sprite.
+Start exactly one controller Machine per run. For a new app use `fly deploy --ha=false --config fly.controller.toml --app "$CONTROLLER_APP"` to avoid a second Machine. Check the count with `fly machines list --app "$CONTROLLER_APP"` before running the agent. It accepts a single ordered sequence for four minutes and never accepts a user-selected command or target. Prepare the workstation limit check below first. From the agent's /opt/pilot directory with the settings above, run `./pilot sprite`. The controller checkpoints the cold template, creates a random fork and takes a fresh checkpoint on it. Only this fork is eligible for restore and cleanup. No Fly control token enters either Sprite.
 
-Immediately after forking, the controller sets a $0.50 monthly usage limit on the disposable Sprite. It checks the returned name, amount and limit status before starting database work. A rejected limit triggers cleanup. This limit does not cover creation, other Sprites or the private Machine. Usage estimates may lag.
+### Confirm the fork limit
+
+Fly [restricts spending limit changes](https://docs.fly.io/sprites/api/2026-12-01/sprites/update-a-sprite) to organization admins and unrestricted tokens. The scoped controller in the [private checkpoint run](evidence/private-controller.json) could create a fork but could not set its limit. It deleted the fork before any data moved.
+
+The supplied Machine config sets `PILOT_EXTERNAL_LIMIT=1`. Keep the controller token restricted. Before starting the rehearsal, follow `fly logs -a "$CONTROLLER_APP"` on the workstation. When the controller logs `waiting for workstation spending limit`, confirm the new fork belongs to this run. Use the admin login on the workstation to set its limit within 45 seconds.
+
+```sh
+fly sprites spend-limit set -o "$ORG" "${FORK_NAME:?use the exact new pilot-run name from the log}" 0.50 --json
+```
+
+The controller checks the fork name, amount and limit status every two seconds. It proceeds only with an unused or partially used $0.50 limit. A timeout or read error triggers cleanup. This path has local tests only. The limit excludes creation, other Sprites and the private Machine. Usage estimates may lag.
 
 The controller checks the Sprite name and checkpoint ID in the Fly restore receipt. The fault phase creates a `.pilot-fault` directory after the checkpoint. If it survives the restore, the fixture refuses to start PostgreSQL. Investigate the failed restore and discard the disposable fork. Never delete the marker to force a retry.
 
