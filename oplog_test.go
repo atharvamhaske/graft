@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -78,5 +79,26 @@ func TestOplogReplay(t *testing.T) {
 	}
 	if err := run(events); err == nil {
 		t.Fatal("replaced existing table")
+	}
+}
+
+func TestOplogInsertBatches(t *testing.T) {
+	var events strings.Builder
+	events.WriteByte('[')
+	for id := 1; id <= 1001; id++ {
+		fmt.Fprintf(&events, `{"op":"i","ns":"a.b","o":{"_id":%d}},`, id)
+	}
+	events.WriteString(`{"op":"u","ns":"a.b","o":{"$v":2,"diff":{"i":{"flag":true}}},"o2":{"_id":1}},
+	{"op":"i","ns":"a.b","o":{"_id":1002}}]`)
+	var out bytes.Buffer
+	if err := oplogSQL(t.Context(), strings.NewReader(events.String()), &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(out.String(), "INSERT INTO") != 3 {
+		t.Fatal("wrong insert batch count")
+	}
+	before, after, ok := strings.Cut(out.String(), "UPDATE ")
+	if !ok || !strings.HasSuffix(before, "boolean;\n") || strings.Count(after, "INSERT INTO") != 1 {
+		t.Fatal("batch crossed update")
 	}
 }

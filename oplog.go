@@ -26,6 +26,36 @@ type oplogTable struct {
 	types map[string]string
 }
 
+// Consecutive inserts with the same table and columns can share one round trip.
+type oplogWriter struct {
+	*bufio.Writer
+	head       string
+	rows, size int
+}
+
+func (w *oplogWriter) endInsert() {
+	if w.head != "" {
+		w.WriteString(";\n")
+		w.head, w.rows, w.size = "", 0, 0
+	}
+}
+
+func (w *oplogWriter) insert(head, values string) error {
+	if w.head != head || w.rows == 1000 || w.size+len(values) > 1<<20 {
+		w.endInsert()
+	}
+	if w.head == "" {
+		w.head = head
+		w.WriteString(head)
+	} else {
+		w.WriteString(",\n")
+	}
+	w.rows++
+	w.size += len(values)
+	_, err := w.WriteString(values)
+	return err
+}
+
 func oplogSQL(ctx context.Context, input io.Reader, output io.Writer) error {
 	dec := jsontext.NewDecoder(input)
 	token, err := dec.ReadToken()
@@ -35,7 +65,7 @@ func oplogSQL(ctx context.Context, input io.Reader, output io.Writer) error {
 	if token.Kind() != '[' {
 		return fmt.Errorf("expected a JSON array of oplog events")
 	}
-	out := bufio.NewWriterSize(output, 64<<10)
+	out := &oplogWriter{Writer: bufio.NewWriterSize(output, 64<<10)}
 	if _, err := io.WriteString(out, sqlPreamble); err != nil {
 		return err
 	}
@@ -61,6 +91,7 @@ func oplogSQL(ctx context.Context, input io.Reader, output io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	out.endInsert()
 	if _, err := io.WriteString(out, "COMMIT;\n"); err != nil {
 		return err
 	}
@@ -129,7 +160,7 @@ func (e oplogEntry) changes() (map[string]jsontext.Value, error) {
 	return fields, nil
 }
 
-func (e oplogEntry) write(out io.Writer, tables map[string]*oplogTable) error {
+func (e oplogEntry) write(out *oplogWriter, tables map[string]*oplogTable) error {
 	var fields map[string]jsontext.Value
 	var id jsontext.Value
 	switch e.Op {
@@ -204,16 +235,23 @@ func (e oplogEntry) write(out io.Writer, tables map[string]*oplogTable) error {
 			sets = append(sets, column+"="+value)
 		}
 	}
+	if stmt.Len() > 0 || e.Op != "i" {
+		out.endInsert()
+	}
+	if stmt.Len() > 0 {
+		if _, err := out.WriteString(stmt.String()); err != nil {
+			return err
+		}
+	}
 	switch e.Op {
 	case "i":
 		names = append(names, "_id")
 		values = append(values, key)
-		fmt.Fprintf(&stmt, "INSERT INTO %s (%s) VALUES (%s);\n", table.name, strings.Join(names, ", "), strings.Join(values, ", "))
+		return out.insert("INSERT INTO "+table.name+" ("+strings.Join(names, ", ")+") VALUES ", "("+strings.Join(values, ", ")+")")
 	case "u":
-		fmt.Fprintf(&stmt, "UPDATE %s SET %s WHERE _id=%s RETURNING 1 AS graft_applied \\gset\n", table.name, strings.Join(sets, ", "), key)
+		_, err = fmt.Fprintf(out, "UPDATE %s SET %s WHERE _id=%s RETURNING 1 AS graft_applied \\gset\n", table.name, strings.Join(sets, ", "), key)
 	case "d":
-		fmt.Fprintf(&stmt, "DELETE FROM %s WHERE _id=%s RETURNING 1 AS graft_applied \\gset\n", table.name, key)
+		_, err = fmt.Fprintf(out, "DELETE FROM %s WHERE _id=%s RETURNING 1 AS graft_applied \\gset\n", table.name, key)
 	}
-	_, err = io.WriteString(out, stmt.String())
 	return err
 }
