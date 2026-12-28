@@ -33,6 +33,28 @@ type call struct {
 	Millis        int64  `json:"elapsed_ms"`
 }
 
+// checkGateway uses the same read path as a rehearsal without starting a fork.
+func checkGateway(ctx context.Context, env []string, out io.Writer) (err error) {
+	proof := struct {
+		Count   int   `json:"credential_variable_matches"`
+		Request *call `json:"request,omitempty"`
+		OK      bool  `json:"ok"`
+	}{Count: matches(env)}
+	defer func() {
+		proof.OK = err == nil
+		err = errors.Join(err, json.NewEncoder(out).Encode(proof))
+	}()
+	if proof.Count != 0 {
+		return errors.New("credential-like variables detected, refusing gateway check")
+	}
+	g, err := connectors(func(c call) error { proof.Request = &c; return nil })
+	if err != nil {
+		return err
+	}
+	_, err = g.recall(ctx)
+	return err
+}
+
 func connectors(record func(call) error) (*gateway, error) {
 	g := &gateway{box: os.Getenv("PILOT_BOX_ROUTE"), folder: os.Getenv("PILOT_BOX_FOLDER"), pine: os.Getenv("PILOT_PINECONE_ROUTE"), http: privateClient, record: record}
 	g.metadata = os.Getenv("PILOT_BOX_METADATA_ROUTE")

@@ -89,6 +89,14 @@ fly sprites exec -o "$ORG" -s pilot-agent -- sudo -n chmod 755 /opt/pilot/pilot
 fly sprites services register -o "$ORG" -s pilot-agent http --cwd /opt/pilot --port 8080 -e PILOT_PUBLIC_VIEW=1 -- /opt/pilot/pilot serve
 ```
 
+Before starting the controller, run a read-only search from the agent with the route set on your workstation.
+
+```sh
+fly sprites exec -o "$ORG" -s pilot-agent --no-stdin --no-port-forward -- env "PILOT_PINECONE_ROUTE=$PILOT_PINECONE_ROUTE" /opt/pilot/pilot check
+```
+
+This wakes the Sprite and uses Pinecone search quota. It creates no fork and writes no records. Look for `ok: true`, a successful HTTP status and both credential header flags set to false. The environment check counts credential-like names with nonempty values in the current process only. An empty search can pass. This proves read access only.
+
 Keep the URL private during setup. Only publish the sanitized view once reviewed. The dashboard has no run or restore endpoint.
 
 ## Private controller

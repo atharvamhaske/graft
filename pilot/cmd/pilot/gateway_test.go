@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -114,5 +115,54 @@ func TestRunbookDecision(t *testing.T) {
 				t.Fatal(c)
 			}
 		}
+	}
+}
+
+func TestCheckGateway(t *testing.T) {
+	t.Setenv("PILOT_PINECONE_ROUTE", "pinecone/conn_private/indexes/graft-memory")
+	for _, key := range []string{"PILOT_BOX_FOLDER", "PILOT_BOX_RUNBOOK", "PILOT_BOX_METADATA_ROUTE", "PILOT_BOX_ROUTE"} {
+		t.Setenv(key, "")
+	}
+	previous := privateClient
+	t.Cleanup(func() { privateClient = previous })
+	for _, tc := range []struct {
+		name   string
+		env    []string
+		status int
+		body   string
+		ok     bool
+	}{
+		{"credential", []string{"PINECONE_API_KEY=private-value"}, 0, "", false},
+		{"denied", nil, 403, "private-value", false},
+		{"malformed", nil, 200, "{}", false},
+		{"empty", nil, 200, `{"matches":[]}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := 0
+			privateClient = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+				requests++
+				if r.Method != "POST" || r.URL.String() != gatewayRoot+"pinecone/conn_private/indexes/graft-memory/namespaces/graft/documents/search" || r.Header.Get("Authorization") != "" || r.Header.Get("Api-Key") != "" {
+					t.Fatal("unexpected gateway request")
+				}
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})}
+			var out strings.Builder
+			err := checkGateway(t.Context(), tc.env, &out)
+			var proof struct {
+				Count   int   `json:"credential_variable_matches"`
+				Request *call `json:"request"`
+				OK      bool  `json:"ok"`
+			}
+			if (err == nil) != tc.ok || json.Unmarshal([]byte(out.String()), &proof) != nil || proof.OK != tc.ok || strings.Contains(out.String(), "private") {
+				t.Fatal("incorrect or unredacted proof")
+			}
+			if tc.status == 0 {
+				if proof.Count != 1 || requests != 0 || proof.Request != nil {
+					t.Fatal("should refuse before making a request")
+				}
+			} else if requests != 1 || proof.Request == nil || proof.Request.Status != tc.status || proof.Request.APIKey || proof.Request.Authorization {
+				t.Fatal("missing gateway evidence")
+			}
+		})
 	}
 }
