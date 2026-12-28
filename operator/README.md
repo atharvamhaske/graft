@@ -15,11 +15,24 @@ kubectl apply -f operator.yaml
 kubectl rollout status deployment/graft-operator
 ```
 
-Edit [example.yaml](example.yaml) and pause source writes. The default batch size is 2,000 rows. Set `spec.batchRows` to override it.
+Edit [example.yaml](example.yaml). By default, pause source writes through successful verification. Each Job runs one worker process with `spec.batchRows` set to 2,000. Set `spec.workers` from 1 to 32 to control concurrent ID ranges inside that process. Keep the worker count and connection URLs unchanged on retry.
+
+## Online capture
+
+For PostgreSQL-backed FerretDB 1.24 only, review the [source permissions and cutover limits](../README.md#experimental-online-copy). Add `GRAFT_SOURCE_PG` to the same Secret with a direct URL for the source backend. Set these fields under `spec` to enable parallel online copying.
+
+```yaml
+  workers: 4
+  online: true
+```
+
+Only online Jobs receive the source PostgreSQL URL. They install a trigger and journal on the source. Both persist across failed attempts and deletion of the Kubernetes resource. Monitor source storage until publication and cleanup. Final verification blocks writes. Stop application writes before switching databases.
+
+## Run and inspect
 
 ```sh
 kubectl create -f example.yaml
 kubectl get graftmigrations -w
 ```
 
-Keep writes paused until Succeeded. Failed indicates the Job exhausted its retries. Inspect `status.message` and the worker logs with `kubectl logs job/<status.jobName>`. Fix the cause and create a new resource with a new name and the same spec to resume. Deleting a migration removes its owned Job. PostgreSQL tables and checkpoints persist.
+Failed indicates the Job exhausted its retries. Inspect `status.message` and the worker logs with `kubectl logs job/<status.jobName>`. Fix the cause and create a new resource with a new name and the same spec to resume. Deleting a migration removes its owned Job. PostgreSQL tables and checkpoints persist.

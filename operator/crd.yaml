@@ -35,6 +35,8 @@ spec:
                 collection: {type: string, minLength: 1, maxLength: 255}
                 table: {type: string, minLength: 1, maxLength: 63}
                 batchRows: {type: integer, format: int64, minimum: 1, default: 2000}
+                workers: {type: integer, format: int64, minimum: 1, maximum: 32, default: 1}
+                online: {type: boolean, default: false}
                 mappings:
                   type: array
                   maxItems: 1597

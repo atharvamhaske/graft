@@ -2,14 +2,16 @@ package main
 
 import (
 	"context"
+	"slices"
+	"testing"
+
 	batch "k8s.io/api/batch/v1"
 	core "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic"
-	"slices"
-	"testing"
 )
 
 type store struct {
@@ -78,5 +80,45 @@ func TestJobFailure(t *testing.T) {
 	status.Conditions = []batch.JobCondition{{Type: batch.JobFailed, Status: core.ConditionTrue, Message: "retry limit reached"}}
 	if phase, msg := jobPhase(status); phase != "Failed" || msg != "retry limit reached" {
 		t.Fatal(phase, msg)
+	}
+}
+
+func TestWorkerSettings(t *testing.T) {
+	for _, online := range []bool{false, true} {
+		spec := map[string]any{"database": "shop", "collection": "orders", "table": "orders_copy", "batchRows": int64(50)}
+		if online {
+			spec["online"] = true
+			spec["workers"] = int64(4)
+		}
+		m := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
+		obj, err := workerJob(m, "job", "worker:test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var job batch.Job
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &job); err != nil {
+			t.Fatal(err)
+		}
+		env := map[string]core.EnvVar{}
+		for _, v := range job.Spec.Template.Spec.Containers[0].Env {
+			env[v.Name] = v
+		}
+		if env["GRAFT_BATCH_ROWS"].Value != "50" {
+			t.Fatal("lost batch size")
+		}
+		source, ok := env["GRAFT_SOURCE_PG"]
+		if !online {
+			if ok || env["GRAFT_WORKERS"].Value != "1" {
+				t.Fatal("expected one offline worker without backend credentials")
+			}
+			continue
+		}
+		if env["GRAFT_WORKERS"].Value != "4" || !ok || source.ValueFrom == nil || source.ValueFrom.SecretKeyRef == nil {
+			t.Fatal("missing parallel capture configuration")
+		}
+		ref := source.ValueFrom.SecretKeyRef
+		if ref.Name != "graft-connections" || ref.Key != "GRAFT_SOURCE_PG" || source.Value != "" {
+			t.Fatal("unexpected source credential reference")
+		}
 	}
 }

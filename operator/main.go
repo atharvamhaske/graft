@@ -35,6 +35,8 @@ type migrationSpec struct {
 	Table      string   `json:"table"`
 	Mappings   []string `json:"mappings"`
 	BatchRows  int64    `json:"batchRows"`
+	Workers    int64    `json:"workers"`
+	Online     bool     `json:"online"`
 }
 
 func main() {
@@ -145,8 +147,18 @@ func workerJob(m *unstructured.Unstructured, name, image string) (*unstructured.
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(fields, &spec); err != nil {
 		return nil, err
 	}
-	env := []core.EnvVar{{Name: "GRAFT_BATCH_ROWS", Value: strconv.FormatInt(spec.BatchRows, 10)}}
-	for _, key := range []string{"FERRETDB_URI", "DATABASE_URL"} {
+	if spec.Workers == 0 {
+		spec.Workers = 1
+	}
+	env := []core.EnvVar{
+		{Name: "GRAFT_BATCH_ROWS", Value: strconv.FormatInt(spec.BatchRows, 10)},
+		{Name: "GRAFT_WORKERS", Value: strconv.FormatInt(spec.Workers, 10)},
+	}
+	keys := []string{"FERRETDB_URI", "DATABASE_URL"}
+	if spec.Online {
+		keys = append(keys, "GRAFT_SOURCE_PG")
+	}
+	for _, key := range keys {
 		env = append(env, core.EnvVar{Name: key, ValueFrom: &core.EnvVarSource{SecretKeyRef: &core.SecretKeySelector{
 			LocalObjectReference: core.LocalObjectReference{Name: "graft-connections"}, Key: key,
 		}}})
