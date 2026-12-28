@@ -12,6 +12,18 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+const sqlPreamble = `\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL client_encoding = 'UTF8';
+SET LOCAL search_path = pg_catalog;
+DO $graft$
+DECLARE problem text := CASE
+` + unsafeWALCases + ` ELSE '' END;
+BEGIN
+ IF problem <> '' THEN RAISE EXCEPTION 'unsafe PostgreSQL WAL configuration: %', problem; END IF;
+END $graft$;
+`
+
 func exportSQL(ctx context.Context, out io.Writer, db, collection, name string, specs []string) error {
 	cols, err := parseColumns(specs)
 	if err != nil {
@@ -89,17 +101,10 @@ func writeSQL(ctx context.Context, out io.Writer, cur sourceCursor, count int64,
 	buf := bufio.NewWriterSize(out, 64<<10)
 	table := pgx.Identifier{"public", name}.Sanitize()
 	_, schema := copySchema(cols, 1)
-	_, err := fmt.Fprintf(buf, `\set ON_ERROR_STOP on
-BEGIN;
-SET LOCAL client_encoding = 'UTF8';
-SET LOCAL search_path = pg_catalog;
-DO $graft$
-DECLARE problem text := CASE
-`+unsafeWALCases+` ELSE '' END;
-BEGIN
- IF problem <> '' THEN RAISE EXCEPTION 'unsafe PostgreSQL WAL configuration: %%', problem; END IF;
-END $graft$;
-CREATE TABLE %s%s;
+	if _, err := buf.WriteString(sqlPreamble); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(buf, `CREATE TABLE %s%s;
 COPY %s FROM stdin;
 `, table, schema.columns, table)
 	if err != nil {

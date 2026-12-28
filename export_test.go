@@ -70,17 +70,7 @@ func TestSQLExportRoundTrip(t *testing.T) {
 	if err := exportSQL(ctx, &out, "graft_test", name, target, specs); err != nil {
 		t.Fatal(err)
 	}
-	cfg := conn.Config()
-	run := func(script string) error {
-		cmd := exec.CommandContext(ctx, psql, "-X", "-q", "-f", "-")
-		cmd.Env = append(os.Environ(), "PGHOST="+cfg.Host, "PGPORT="+strconv.Itoa(int(cfg.Port)), "PGDATABASE="+cfg.Database, "PGUSER="+cfg.User, "PGPASSWORD="+cfg.Password)
-		cmd.Stdin = strings.NewReader(script)
-		if result, err := cmd.CombinedOutput(); err != nil {
-			t.Logf("psql: %s", result)
-			return err
-		}
-		return nil
-	}
+	run := func(script string) error { return runPSQL(t, psql, conn.Config(), script) }
 	table := pgx.Identifier{"public", target}.Sanitize()
 	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+table)
 	script := out.String()
@@ -115,4 +105,17 @@ func TestSQLExportRoundTrip(t *testing.T) {
 	if err != nil || !equal {
 		t.Fatalf("export differs from direct copy: %v", err)
 	}
+}
+
+func runPSQL(t *testing.T, psql string, cfg *pgx.ConnConfig, script string) error {
+	t.Helper()
+
+	cmd := exec.CommandContext(t.Context(), psql, "-X", "-q", "-f", "-")
+	cmd.Env = append(os.Environ(), "PGHOST="+cfg.Host, "PGPORT="+strconv.Itoa(int(cfg.Port)), "PGDATABASE="+cfg.Database, "PGUSER="+cfg.User, "PGPASSWORD="+cfg.Password)
+	cmd.Stdin = strings.NewReader(script)
+	if result, err := cmd.CombinedOutput(); err != nil {
+		t.Logf("psql: %s", result)
+		return err
+	}
+	return nil
 }

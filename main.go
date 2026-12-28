@@ -25,6 +25,15 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if len(os.Args) > 1 && os.Args[1] == "--oplog-sql" {
+		if len(os.Args) != 2 {
+			log.Fatal("usage: graft --oplog-sql < events.json > replay.sql")
+		}
+		if err := oplogSQL(ctx, os.Stdin, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--export-sql" {
 		if len(os.Args) < 5 {
 			log.Fatal("usage: graft --export-sql DATABASE COLLECTION NEW_TABLE [FIELD:TYPE ...]")
