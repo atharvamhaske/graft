@@ -145,6 +145,16 @@ func run(ctx context.Context, phase string) (trial.Evidence, error) {
 		if qty != 4 {
 			return r, errors.New("staged corruption was not observed")
 		}
+		var source struct {
+			Qty int `bson:"qty"`
+		}
+		if err = orders.FindOne(ctx, bson.D{{Key: "_id", Value: int32(42)}}).Decode(&source); err != nil {
+			return r, err
+		}
+		if source.Qty != 3 {
+			return r, errors.New("unexpected source quantity")
+		}
+		r.Diff = &trial.Difference{Order: 42, Source: source.Qty, Staged: qty}
 		r.Diagnosis = diagnostic
 		return r, nil
 	}
@@ -175,6 +185,7 @@ func run(ctx context.Context, phase string) (trial.Evidence, error) {
 		}
 		sum := sha256.Sum256(raw)
 		h.Write(sum[:])
+		r.Hashes = append(r.Hashes, sum[:]...)
 		r.Rows++
 	}
 	if err = rows.Err(); err != nil {

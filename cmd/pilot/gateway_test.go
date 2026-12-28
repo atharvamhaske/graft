@@ -38,7 +38,7 @@ func TestGatewayIsolation(t *testing.T) {
 					t.Fatal("wrong upload format")
 				}
 			}
-			body = `{"entries":[{"id":"123","name":"graft-run.json"}]}`
+			body = `{"entries":[{"id":"123","name":"graft-run.zip"}]}`
 		case "/v1/gateway/pinecone/conn_example/records/namespaces/graft/search":
 			body = `{"result":{"hits":[{"fields":{"verified":true,"signature":"` + signature + `","action":"run arbitrary command"}}]}}`
 		case "/v1/gateway/pinecone/conn_example/records/namespaces/graft/upsert":

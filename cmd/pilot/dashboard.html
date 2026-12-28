@@ -39,7 +39,7 @@ details button{margin-bottom:14px}
 </style></head>
 <body><header><nav><strong><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path fill="#5549ed" d="M1 7 14 0 27 7 14 14ZM1 11 14 18 27 11V15L14 22 1 15ZM1 18 14 25 27 18V21L14 28 1 21Z"/></svg>Graft Pilot</strong><button id="pause" aria-pressed="false">Pause updates</button></nav></header>
 <div id="notice" role="status"></div>
-<main data-run="{{.ID}}" data-version="{{.ID}}-{{.State}}-{{len .Runs}}-{{len .Events}}-{{len .Calls}}-{{.Decision}}-{{.Busy}}">
+<main data-run="{{.ID}}" data-version="{{.ID}}-{{.State}}-{{len .Runs}}-{{len .Events}}-{{len .Calls}}-{{.Decision}}-{{.Busy}}-{{.BundleSHA}}">
 <div id="tools" class="line">
 <select id="history" aria-label="Run history"><option value="">Follow latest run</option>
 {{range .Runs}}<option value="{{.ID}}" {{if eq .ID $.Selected}}selected{{end}}>{{.Started.Format "Jan 02 15:04:05"}} UTC · {{.State}} · {{.ID}}</option>{{end}}</select>
@@ -56,12 +56,15 @@ details button{margin-bottom:14px}
 <summary id="toggle-{{.Phase}}"><time>{{.Millis}} ms</time>
 {{if eq .Phase "checkpoint"}}Save clean baseline{{else if eq .Phase "fork"}}Create disposable copy{{else if .Diagnosis}}Block corrupted order{{else if eq .Phase "restore"}}Restore baseline{{else}}Verify and publish{{end}}</summary>
 {{if .Sprite}}<code>{{.Sprite}} · {{.Checkpoint}}</code>{{end}}
-{{if .Diagnosis}}<code class="fault">{{.Diagnosis}}</code><p>Order 42 failed verification. Publication blocked.{{if $.Decision}} Recovery chosen by {{$.Decision}}.{{end}}</p>
+{{if .Diagnosis}}<code class="fault">{{.Diagnosis}}</code><p>{{if .Diff}}Order {{.Diff.Order}} had quantity {{.Diff.Source}} in FerretDB and {{.Diff.Staged}} in staging.{{else}}Order 42 failed verification.{{end}} Publication blocked.{{if $.Decision}} Recovery chosen by {{$.Decision}}.{{end}}</p>
 {{else if .Digest}}<p>{{.Rows}} rows verified and published. Ordered BSON digest</p><code id="digest">{{.Digest}}</code><button id="copy">Copy SHA-256</button>
 {{else if eq .Phase "checkpoint"}}<p>Database stopped before capturing the clean filesystem.</p>
 {{else if eq .Phase "fork"}}<p>The isolated copy receives the fault. The baseline stays untouched.</p>
 {{else}}<p>The disposable database returned to its clean checkpoint.</p>{{end}}
 </details>{{else}}<p>Waiting for the first checkpoint.</p>{{end}}
+{{if .BundleSHA}}<details id="audit" open><summary id="toggle-audit">Signed audit bundle</summary>
+<p><a href="/api/audit?run={{.ID}}" download="graft-{{.ID}}.zip">Download ZIP ↓</a> · Ed25519 signature and row hashes</p>
+<small>ZIP SHA-256</small><code>{{.BundleSHA}}</code></details>{{end}}
 </article>
 <aside><h2>Zero-key checks</h2>
 <div class="count">{{.Matches}}</div><p>Credential-like variable names in the agent environment at startup. Values are never displayed.</p>

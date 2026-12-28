@@ -13,15 +13,16 @@ import (
 )
 
 type report struct {
-	ID       string           `json:"run_id"`
-	Backend  string           `json:"backend"`
-	Started  time.Time        `json:"started"`
-	State    string           `json:"state"`
-	Matches  int              `json:"credential_variable_matches"`
-	Events   []trial.Evidence `json:"events"`
-	Calls    []call           `json:"calls"`
-	Decision string           `json:"recovery_source,omitempty"`
-	FileID   string           `json:"box_file_id,omitempty"`
+	BundleSHA string           `json:"bundle_sha256,omitempty"`
+	ID        string           `json:"run_id"`
+	Backend   string           `json:"backend"`
+	Started   time.Time        `json:"started"`
+	State     string           `json:"state"`
+	Matches   int              `json:"credential_variable_matches"`
+	Events    []trial.Evidence `json:"events"`
+	Calls     []call           `json:"calls"`
+	Decision  string           `json:"recovery_source,omitempty"`
+	FileID    string           `json:"box_file_id,omitempty"`
 }
 
 func matches(env []string) int {
@@ -78,7 +79,15 @@ func (r *report) rehearse(ctx context.Context, run trial.Run) (err error) {
 			return err
 		}
 	}
+	var hashes []byte
 	err = trial.Rehearse(ctx, run, func(e trial.Evidence) error {
+		if e.Phase == "verify" {
+			hashes = e.Hashes
+			e.Hashes = nil
+		}
+		if e.Phase == "fault" && (e.Diff == nil || *e.Diff != (trial.Difference{Order: 42, Source: 3, Staged: 4})) {
+			return errors.New("missing or unexpected order diff")
+		}
 		r.Events = append(r.Events, e)
 		if err := r.save(); err != nil {
 			return err
@@ -109,16 +118,16 @@ func (r *report) rehearse(ctx context.Context, run trial.Run) (err error) {
 		return err
 	}
 	r.State = "verified"
-	if g != nil {
-		if g.pine != "" {
-			if err = g.remember(ctx, r.ID); err != nil {
-				return err
-			}
-		}
-		data, err := json.MarshalIndent(r, "", "  ")
-		if err != nil {
+	data, err := r.bundle(hashes)
+	if err != nil {
+		return err
+	}
+	if g != nil && g.pine != "" {
+		if err = g.remember(ctx, r.ID); err != nil {
 			return err
 		}
+	}
+	if g != nil {
 		r.FileID, err = g.archive(ctx, r.ID, data)
 		if err != nil {
 			return fmt.Errorf("archive: %w", err)

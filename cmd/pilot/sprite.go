@@ -41,7 +41,7 @@ func controllerRun(host, runID string) (trial.Run, error) {
 		if resp.StatusCode != 200 {
 			return e, fmt.Errorf("private controller HTTP %d", resp.StatusCode)
 		}
-		if err = json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&e); err != nil {
+		if err = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e); err != nil {
 			return e, err
 		}
 		if e.Sprite == "" || e.Checkpoint == "" {

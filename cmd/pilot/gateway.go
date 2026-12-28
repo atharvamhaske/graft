@@ -88,7 +88,7 @@ func (g *gateway) post(ctx context.Context, route, path, kind string, body []byt
 func (g *gateway) archive(ctx context.Context, id string, data []byte) (string, error) {
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
-	name := "graft-" + id + ".json"
+	name := "graft-" + id + ".zip"
 	attrs, err := json.Marshal(map[string]any{"name": name, "parent": map[string]string{"id": g.folder}})
 	if err != nil {
 		return "", err

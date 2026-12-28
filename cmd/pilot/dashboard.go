@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"log"
 	"net/http"
@@ -99,7 +101,7 @@ func handler(dir string, runner *localRunner) http.Handler {
 		_ = json.NewEncoder(w).Encode(map[string]any{"scope": "dashboard process environment variable names only", "matches": matches(os.Environ())})
 	})
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, req *http.Request) {
-		if req.URL.Path != "/" && req.URL.Path != "/api/report" {
+		if req.URL.Path != "/" && req.URL.Path != "/api/report" && req.URL.Path != "/api/audit" {
 			http.NotFound(w, req)
 			return
 		}
@@ -116,6 +118,21 @@ func handler(dir string, runner *localRunner) http.Handler {
 		lock.Lock()
 		r.Busy = busy
 		lock.Unlock()
+		if req.URL.Path == "/api/audit" {
+			if r.BundleSHA == "" || !filepath.IsLocal(r.ID) || filepath.Base(r.ID) != r.ID {
+				http.NotFound(w, req)
+				return
+			}
+			data, err := os.ReadFile(filepath.Join(dir, r.ID+".zip"))
+			if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != r.BundleSHA {
+				http.Error(w, "audit unavailable", 409)
+				return
+			}
+			w.Header().Set("Content-Type", "application/zip")
+			w.Header().Set("Content-Disposition", "attachment; filename=pilot-audit.zip")
+			_, _ = w.Write(data)
+			return
+		}
 		if req.URL.Path == "/api/report" {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(r.report)

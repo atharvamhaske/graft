@@ -11,15 +11,23 @@ import (
 
 const Mismatch = `column "qty" mismatch for ID 102a000000`
 
+type Difference struct {
+	Order  int `json:"order"`
+	Source int `json:"source_qty"`
+	Staged int `json:"staged_qty"`
+}
+
 type Evidence struct {
-	Sprite     string `json:"sprite,omitempty"`
-	Checkpoint string `json:"checkpoint,omitempty"`
-	Phase      string `json:"phase"`
-	Rows       int    `json:"rows,omitempty"`
-	Published  bool   `json:"published"`
-	Diagnosis  string `json:"diagnosis,omitempty"`
-	Digest     string `json:"digest,omitempty"`
-	Millis     int64  `json:"elapsed_ms"`
+	Diff       *Difference `json:"diff,omitempty"`
+	Hashes     []byte      `json:"row_hashes,omitempty"`
+	Sprite     string      `json:"sprite,omitempty"`
+	Checkpoint string      `json:"checkpoint,omitempty"`
+	Phase      string      `json:"phase"`
+	Rows       int         `json:"rows,omitempty"`
+	Published  bool        `json:"published"`
+	Diagnosis  string      `json:"diagnosis,omitempty"`
+	Digest     string      `json:"digest,omitempty"`
+	Millis     int64       `json:"elapsed_ms"`
 }
 
 type Run func(context.Context, string) (Evidence, error)
