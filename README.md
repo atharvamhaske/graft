@@ -7,15 +7,17 @@ Copy one write-paused FerretDB collection into a new PostgreSQL table.
 Set `FERRETDB_URI` and `DATABASE_URL` in the environment. Pause writes before starting and keep them paused through verification. Graft cannot enforce this. Matching counts can miss concurrent updates.
 
 ```sh
-go run . shop orders orders_import
+go run . shop orders orders_import customer:text qty:bigint paid:boolean price:double
 ```
+
+Optional `FIELD:TYPE` arguments add columns with the same names as top-level BSON fields. Use `text` for strings, `bigint` for 32-bit or 64-bit integers, `boolean` for booleans and `double` for doubles. Missing fields and explicit nulls both produce SQL NULL. A type mismatch aborts the copy. Omit mappings to keep just the three base columns.
 
 The source needs list, count and read access. The destination needs permission to create tables in `public`. Graft streams rows through PostgreSQL COPY. Table creation, data and the count check share a transaction. A failure before commit rolls back the table. If the connection drops during commit, check the destination before retrying. Existing tables are never replaced.
 
 Each row stores a BSON type byte followed by the encoded ID in `id`, canonical Extended JSON in `document`, and the original wire document in `raw_bson`. Large IDs can exceed PostgreSQL index limits.
 
 ```sql
-SELECT document ->> 'customer' FROM public.orders_import LIMIT 10;
+SELECT customer, sum(qty) FROM public.orders_import WHERE paid GROUP BY customer;
 ```
 
 ## Checks
@@ -25,4 +27,4 @@ go test ./...
 go test -bench=DocumentRow -benchmem
 ```
 
-Set `GRAFT_TEST_FERRETDB_URI` and `GRAFT_TEST_DATABASE_URL` to disposable databases to include the rollback test. It creates a temporary collection in `graft_test` and deliberately exceeds the PostgreSQL index key limit. The benchmark measures conversion only. The CLI reports end-to-end throughput in source BSON bytes.
+Set `GRAFT_TEST_FERRETDB_URI` and `GRAFT_TEST_DATABASE_URL` to disposable databases to include the mapped copy and rollback tests. They create temporary collections in `graft_test` and tables in `public`. The benchmark measures conversion only. The CLI reports end-to-end throughput in source BSON bytes.

@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -32,7 +35,8 @@ func TestDocumentRow(t *testing.T) {
 	}
 }
 
-func TestRollback(t *testing.T) {
+func integrationSource(t *testing.T) (*mongo.Collection, *pgx.Conn) {
+	t.Helper()
 	uri, url := os.Getenv("GRAFT_TEST_FERRETDB_URI"), os.Getenv("GRAFT_TEST_DATABASE_URL")
 	if uri == "" || url == "" {
 		t.Skip("set both GRAFT_TEST connection variables")
@@ -44,19 +48,25 @@ func TestRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Disconnect(ctx)
+	t.Cleanup(func() { client.Disconnect(context.Background()) })
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close(ctx)
+	t.Cleanup(func() { conn.Close(context.Background()) })
 	name := "graft_" + bson.NewObjectID().Hex()
 	coll := client.Database("graft_test").Collection(name)
-	defer coll.Drop(ctx)
+	t.Cleanup(func() { coll.Drop(context.Background()) })
+	return coll, conn
+}
+
+func TestRollback(t *testing.T) {
+	coll, conn := integrationSource(t)
+	ctx, name := t.Context(), coll.Name()
 	// An incompressible key larger than a PostgreSQL btree entry fails during COPY.
 	key := make([]byte, 4096)
 	rand.Read(key)
-	_, err = coll.InsertMany(ctx, []any{bson.M{"_id": "first"}, bson.M{"_id": hex.EncodeToString(key)}})
+	_, err := coll.InsertMany(ctx, []any{bson.M{"_id": "first"}, bson.M{"_id": hex.EncodeToString(key)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +91,70 @@ func BenchmarkDocumentRow(b *testing.B) {
 	for b.Loop() {
 		if _, err := documentRow(raw); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+func TestMappedRow(t *testing.T) {
+	cols, err := parseColumns([]string{"customer:text", "qty:bigint", "paid:boolean", "price:double", "optional:text", "missing:text"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := bson.Marshal(bson.M{"_id": 1, "customer": "Ada", "qty": int32(4), "paid": false, "price": 1.5, "optional": nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := documentRow(raw, cols...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(row[3:], []any{"Ada", int64(4), false, 1.5, nil, nil}) {
+		t.Fatal(row[3:])
+	}
+}
+
+func TestMappedCopy(t *testing.T) {
+	coll, conn := integrationSource(t)
+	ctx, name := t.Context(), coll.Name()
+	const large = int64(9007199254740993)
+	_, err := coll.InsertMany(ctx, []any{bson.M{"_id": 1, "order": large, "paid": true, "price": 2.5}, bson.M{"_id": 2, "order": int32(3), "paid": nil, "price": 3.0}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = migrate(ctx, "graft_test", name, name, "order:bigint", "paid:boolean", "price:double")
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := pgx.Identifier{"public", name}.Sanitize()
+	defer conn.Exec(ctx, "DROP TABLE "+table)
+	var ok bool
+	err = conn.QueryRow(ctx, `SELECT count(*)=2 AND max("order")=9007199254740993 AND min("order")=3 AND count(paid)=1 AND bool_and(paid) AND sum(price)=5.5 FROM `+table).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatalf("unexpected mapped rows: %v", err)
+	}
+}
+
+func TestMappingMismatchRollsBack(t *testing.T) {
+	coll, conn := integrationSource(t)
+	ctx, name := t.Context(), coll.Name()
+	_, err := coll.InsertMany(ctx, []any{bson.M{"qty": 1}, bson.M{"qty": 1.5}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = migrate(ctx, "graft_test", name, name, "qty:bigint")
+	if err == nil || !strings.Contains(err.Error(), `field "qty"`) {
+		t.Fatalf("expected field error, got %v", err)
+	}
+	var absent bool
+	if err := conn.QueryRow(ctx, "SELECT to_regclass($1) IS NULL", "public."+name).Scan(&absent); err != nil || !absent {
+		t.Fatalf("rollback failed: %v", err)
+	}
+}
+
+func TestInvalidColumns(t *testing.T) {
+	for _, specs := range [][]string{{"id:text"}, {"value:text", "value:bigint"}, {"a:text); DROP TABLE orders"}, {"bad\x00name:text"}, {":text"}, {strings.Repeat("a", 64) + ":text"}} {
+		if _, err := parseColumns(specs); err == nil {
+			t.Errorf("accepted %q", specs)
 		}
 	}
 }
