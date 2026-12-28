@@ -1,0 +1,8 @@
+apiVersion: graft.atharvamhaske.dev/v1alpha1
+kind: GraftMigration
+metadata:
+  name: restore-todos
+spec:
+  snapshot: {action: restore, name: todos-001}
+  table: restored_todos
+  mappings: ["userId:bigint", "title:text", "completed:boolean"]

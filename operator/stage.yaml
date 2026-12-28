@@ -1,0 +1,8 @@
+apiVersion: graft.atharvamhaske.dev/v1alpha1
+kind: GraftMigration
+metadata:
+  name: stage-todos
+spec:
+  snapshot: {action: stage, name: todos-001}
+  database: jsonplaceholder
+  collection: todos

@@ -17,6 +17,30 @@ kubectl rollout status deployment/graft-operator
 
 Edit [example.yaml](example.yaml). For a paused copy, stop writes through successful verification. By default one Job runs one importer process with `spec.batchRows` set to 2,000. Set `spec.workers` from 1 to 32 to control concurrent ID ranges inside that process. Keep the worker count and connection URLs unchanged on retry.
 
+## S3 snapshots
+
+Install the updated CRD and operator with importer `3da2850` or newer. Stage and restore are separate single-pod Jobs. The source and destination can be in different clusters. Keep source writes paused through staging. Each restore checkpoints by chunk and rechecks the entire snapshot before publication.
+
+Create the appropriate namespace Secrets using your secret manager. Keep the bucket, endpoint and credentials out of migration resources.
+
+| Action | Key in `graft-connections` | S3 Secret | Access |
+|---|---|---|---|
+| Stage | `FERRETDB_URI` | `graft-s3-stage` | Read, conditional write and bucket listing |
+| Restore | `DATABASE_URL` | `graft-s3-restore` | Read only |
+
+Both S3 Secrets need `GRAFT_S3_ROOT` (for example `s3://my-bucket/snapshots`, no trailing slash), `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Optional keys are `AWS_SESSION_TOKEN` and `GRAFT_S3_ENDPOINT` for a compatible HTTPS service. For private TLS, mount trust by creating the `graft-s3-ca` ConfigMap with a PEM certificate under `ca.crt`. Restrict who can edit this ConfigMap and the Secrets. Missing required keys can leave a pod pending.
+
+For the seeded Tilt data, run these commands from this directory after configuring storage.
+
+```sh
+kubectl create -f stage.yaml
+kubectl wait --for=jsonpath='{.status.phase}'=Succeeded graftmigration/stage-todos --timeout=5m
+kubectl create -f restore.yaml
+kubectl wait --for=jsonpath='{.status.phase}'=Succeeded graftmigration/restore-todos --timeout=5m
+```
+
+Use the same snapshot name and storage root for both steps. Choose a fresh name for changed data. Deleting a resource leaves its objects and PostgreSQL data intact. For another run, choose new resource names and a new destination table. See [snapshot integrity and retries](../README.md#s3-snapshots).
+
 ## Distributed copy
 
 Add these fields under `spec` to run one coordinator and three worker pods across twelve ranges.
