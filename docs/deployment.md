@@ -1,6 +1,6 @@
 # Deploy Graft on Kubernetes
 
-Start with the [Tilt lab](../README.md#quick-start-with-tilt) on kind. Its databases are disposable. For a persistent deployment, run Graft near an existing FerretDB source and PostgreSQL destination. The operator creates migration Jobs. You manage databases, backups, credentials and networking. The cloud paths below are deployment guidance. Testing so far used local infrastructure.
+Start with the [Tilt lab](lab.md#quick-start-with-tilt) on kind. Its databases are disposable. For a persistent deployment, run Graft near an existing FerretDB source and PostgreSQL destination. The operator creates migration Jobs. You manage databases, backups, credentials and networking. The cloud paths below are deployment guidance. Testing so far used local infrastructure.
 
 ## Choose a cluster
 
@@ -32,7 +32,7 @@ From the repository root, publish both images from the same revision to your reg
 )
 ```
 
-This assumes a new namespace. Provision the `graft-connections` Secret there using your secret manager. Include `FERRETDB_URI` and `DATABASE_URL`. Restrict migration creation to trusted users. For [experimental online mode](../README.md#experimental-online-copy), also supply `GRAFT_SOURCE_PG` and validate trigger permissions on a FerretDB 1.24 PostgreSQL backend.
+This assumes a new namespace. Provision the `graft-connections` Secret there using your secret manager. Include `FERRETDB_URI` and `DATABASE_URL`. Restrict migration creation to trusted users. For [experimental online mode](migrations.md#experimental-online-copy), also supply `GRAFT_SOURCE_PG` and validate trigger permissions on a FerretDB 1.24 PostgreSQL backend.
 
 Adapt [example.yaml](../operator/example.yaml) to a test collection and unused destination table. In default mode, pause writes before creating the migration and keep them paused through success.
 
@@ -46,11 +46,11 @@ kubectl --context "${CTX:?}" -n graft get graftmigrations -w
 
 1. Start with one worker. Measure verified rows/s, CPU, memory, database connections, WAL growth, disk latency and time spent blocking writers at cutover. Use [namespace defaults](https://kubernetes.io/docs/concepts/policy/limit-range/) for resource requests when the Job has none.
 2. Try `workers: 12` and `workerPods: 3` under `spec`. This gives three pods twelve ranges to share. Node autoscaling supplies capacity for pending pods. It does not change Graft's concurrency. Increase pods only while throughput improves, up to the range count of at most 32.
-3. Size `partitions` independently for [destination storage](../README.md#partitioned-destination). All partitions share one PostgreSQL destination. Budget for BSON, JSON, indexes, WAL and the source change journal. The final online verification scans the source under a write-blocking lock.
+3. Size `partitions` independently for [destination storage](migrations.md#partitioned-destination). All partitions share one PostgreSQL destination. Budget for BSON, JSON, indexes, WAL and the source change journal. The final online verification scans the source under a write-blocking lock.
 4. Test a worker interruption on a disposable copy. Follow the [retry procedure](../operator/README.md#run-and-inspect) after a failed Job. Keep ranges, partitions, mappings and reader fixed. Confirm the final row count and application queries before switching clients.
 
 ## S3 and recovery
 
-The [S3 snapshot CLI](../README.md#s3-snapshots) stages paused collections and restores them independently. PostgreSQL holds restore checkpoints. The operator still runs direct migrations. For self-managed PostgreSQL, a separate backup process such as [pgBackRest](https://pgbackrest.org/configuration.html) can store base backups and archived WAL in S3. For managed databases, check the provider's restore options. Keep backup credentials separate from Graft.
+The [S3 snapshot CLI](migrations.md#s3-snapshots) stages paused collections and restores them independently. PostgreSQL holds restore checkpoints. The [operator](../operator/README.md#s3-snapshots) supports separate stage and restore Jobs with independent credentials. For self-managed PostgreSQL, a separate backup process such as [pgBackRest](https://pgbackrest.org/configuration.html) can store base backups and archived WAL in S3. For managed databases, check the provider's restore options. Keep backup credentials separate from Graft.
 
 Test [point-in-time recovery](https://www.postgresql.org/docs/16/continuous-archiving.html) on isolated infrastructure. Longer retention increases storage cost. Remote restores depend on bandwidth and WAL replay time. Each database recovers independently. After a restore, verify source and destination consistency before reusing migration state.

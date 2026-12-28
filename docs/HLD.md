@@ -42,4 +42,4 @@ Restart with the same source, target, mappings, reader and range count. Keep cap
 
 A forced PostgreSQL shutdown during a 50,000-row test recovered 2,680 staged rows. The retry copied 47,320 more and verified 50,000 unique IDs. A separate three-node kind worker test on one Mac verified 250,000 rows after a node stopped. These tests cover recovery on local storage. Petabyte throughput and independent-host scalability remain unverified.
 
-The final wire scan blocks online writers for the duration of verification. Measure this window with representative data before cutover. See [benchmarks](../README.md#benchmark-a-verified-migration) and [operator configuration](../operator/README.md).
+The final wire scan blocks online writers for the duration of verification. Measure this window with representative data before cutover. See [benchmarks](benchmarks.md#benchmark-a-verified-migration) and [operator configuration](../operator/README.md).
