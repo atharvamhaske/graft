@@ -37,11 +37,17 @@ Repeating a command checks or displays the existing tables. Start a fresh lab to
 
 Run `go run ./cmd/dashboard` from the repository root with the same kubeconfig. Open the [dashboard](http://127.0.0.1:8080) to check migration status and Job details. Launching a sample applies its Kubernetes manifest with your kubectl permissions. Keep the dashboard on loopback and use the lab cluster for samples.
 
-![Graft dashboard showing seven migrations on kind](../assets/dashboard.png)
+![Graft dashboard showing ten migrations on kind](../assets/dashboard.png)
 
 Select a migration to see its Jobs, pod attempts and column mappings. A successful migration can have failed pods when a retry finishes the work. Run history uses Kubernetes Job times, including retries.
 
 Go embeds the Next.js static export. After editing the UI, run `(cd cmd/dashboard && npm ci && npm run build)` and restart the dashboard.
+
+### Restore a snapshot
+
+Configure [S3 access](../operator/README.md#s3-snapshots) first. Tilt alone does not provide an object store. Under Snapshots, open a successful S3 stage, select Restore snapshot, enter a new table name and select Start restore. Wait for the new migration to succeed before querying the table.
+
+The dashboard checks the stage UID and snapshot name, then creates a migration in the displayed cluster and namespace. The operator needs the original snapshot to still exist in its configured bucket. The new table contains `id`, `raw_bson` and `document`. To add mapped columns, use the [restore manifest](../operator/restore.yaml).
 
 ## Follow a field update
 
