@@ -1,0 +1,874 @@
+{
+  "appState": {
+    "gridSize": 20,
+    "viewBackgroundColor": "#ffffff"
+  },
+  "elements": [
+    {
+      "angle": 0,
+      "autoResize": false,
+      "backgroundColor": "transparent",
+      "boundElements": [],
+      "containerId": null,
+      "fillStyle": "solid",
+      "fontFamily": 5,
+      "fontSize": 34,
+      "frameId": null,
+      "groupIds": [],
+      "height": 42,
+      "id": "title",
+      "isDeleted": false,
+      "lineHeight": 1.25,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "originalText": "Graft   /   FerretDB to PostgreSQL",
+      "roughness": 1,
+      "roundness": null,
+      "seed": 333,
+      "strokeColor": "#142d44",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "text": "Graft   /   FerretDB to PostgreSQL",
+      "textAlign": "center",
+      "type": "text",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 822,
+      "verticalAlign": "middle",
+      "width": 750,
+      "x": 265,
+      "y": 25
+    },
+    {
+      "angle": 0,
+      "backgroundColor": "#e0f2fe",
+      "boundElements": [
+        {
+          "id": "operatorLabel",
+          "type": "text"
+        },
+        {
+          "id": "launch",
+          "type": "arrow"
+        }
+      ],
+      "fillStyle": "solid",
+      "frameId": null,
+      "groupIds": [],
+      "height": 170,
+      "id": "operator",
+      "isDeleted": false,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "roughness": 1,
+      "roundness": {
+        "type": 3
+      },
+      "seed": 334,
+      "strokeColor": "#075985",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "type": "rectangle",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 823,
+      "width": 320,
+      "x": 40,
+      "y": 150
+    },
+    {
+      "angle": 0,
+      "autoResize": false,
+      "backgroundColor": "transparent",
+      "boundElements": [],
+      "containerId": "operator",
+      "fillStyle": "solid",
+      "fontFamily": 5,
+      "fontSize": 20,
+      "frameId": null,
+      "groupIds": [],
+      "height": 100,
+      "id": "operatorLabel",
+      "isDeleted": false,
+      "lineHeight": 1.25,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "originalText": "Kubernetes operator\n\nReads GraftMigration\nCreates two Go Jobs",
+      "roughness": 1,
+      "roundness": null,
+      "seed": 335,
+      "strokeColor": "#142d44",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "text": "Kubernetes operator\n\nReads GraftMigration\nCreates two Go Jobs",
+      "textAlign": "center",
+      "type": "text",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 824,
+      "verticalAlign": "middle",
+      "width": 300,
+      "x": 50,
+      "y": 185
+    },
+    {
+      "angle": 0,
+      "backgroundColor": "#e0f2fe",
+      "boundElements": [
+        {
+          "id": "coordinatorLabel",
+          "type": "text"
+        },
+        {
+          "id": "launch",
+          "type": "arrow"
+        },
+        {
+          "id": "publish",
+          "type": "arrow"
+        },
+        {
+          "id": "plan",
+          "type": "arrow"
+        },
+        {
+          "id": "verify",
+          "type": "arrow"
+        }
+      ],
+      "fillStyle": "solid",
+      "frameId": null,
+      "groupIds": [],
+      "height": 170,
+      "id": "coordinator",
+      "isDeleted": false,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "roughness": 1,
+      "roundness": {
+        "type": 3
+      },
+      "seed": 336,
+      "strokeColor": "#075985",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "type": "rectangle",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 825,
+      "width": 320,
+      "x": 480,
+      "y": 150
+    },
+    {
+      "angle": 0,
+      "autoResize": false,
+      "backgroundColor": "transparent",
+      "boundElements": [],
+      "containerId": "coordinator",
+      "fillStyle": "solid",
+      "fontFamily": 5,
+      "fontSize": 20,
+      "frameId": null,
+      "groupIds": [],
+      "height": 100,
+      "id": "coordinatorLabel",
+      "isDeleted": false,
+      "lineHeight": 1.25,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "originalText": "Go coordinator\n\nPlans ranges and replays\nVerifies every wire row",
+      "roughness": 1,
+      "roundness": null,
+      "seed": 337,
+      "strokeColor": "#142d44",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "text": "Go coordinator\n\nPlans ranges and replays\nVerifies every wire row",
+      "textAlign": "center",
+      "type": "text",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 826,
+      "verticalAlign": "middle",
+      "width": 300,
+      "x": 490,
+      "y": 185
+    },
+    {
+      "angle": 0,
+      "backgroundColor": "#dcfce7",
+      "boundElements": [
+        {
+          "id": "publicLabel",
+          "type": "text"
+        },
+        {
+          "id": "publish",
+          "type": "arrow"
+        },
+        {
+          "id": "promote",
+          "type": "arrow"
+        }
+      ],
+      "fillStyle": "solid",
+      "frameId": null,
+      "groupIds": [],
+      "height": 170,
+      "id": "public",
+      "isDeleted": false,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "roughness": 1,
+      "roundness": {
+        "type": 3
+      },
+      "seed": 338,
+      "strokeColor": "#05634d",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "type": "rectangle",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 827,
+      "width": 320,
+      "x": 920,
+      "y": 150
+    },
+    {
+      "angle": 0,
+      "autoResize": false,
+      "backgroundColor": "transparent",
+      "boundElements": [],
+      "containerId": "public",
+      "fillStyle": "solid",
+      "fontFamily": 5,
+      "fontSize": 20,
+      "frameId": null,
+      "groupIds": [],
+      "height": 100,
+      "id": "publicLabel",
+      "isDeleted": false,
+      "lineHeight": 1.25,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "originalText": "Published table\n\nRename and completion\nin one transaction",
+      "roughness": 1,
+      "roundness": null,
+      "seed": 339,
+      "strokeColor": "#142d44",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "text": "Published table\n\nRename and completion\nin one transaction",
+      "textAlign": "center",
+      "type": "text",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 828,
+      "verticalAlign": "middle",
+      "width": 300,
+      "x": 930,
+      "y": 185
+    },
+    {
+      "angle": 0,
+      "backgroundColor": "#fef3c7",
+      "boundElements": [
+        {
+          "id": "sourceLabel",
+          "type": "text"
+        },
+        {
+          "id": "verify",
+          "type": "arrow"
+        },
+        {
+          "id": "data",
+          "type": "arrow"
+        }
+      ],
+      "fillStyle": "solid",
+      "frameId": null,
+      "groupIds": [],
+      "height": 170,
+      "id": "source",
+      "isDeleted": false,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "roughness": 1,
+      "roundness": {
+        "type": 3
+      },
+      "seed": 340,
+      "strokeColor": "#76450b",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "type": "rectangle",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 829,
+      "width": 320,
+      "x": 40,
+      "y": 475
+    },
+    {
+      "angle": 0,
+      "autoResize": false,
+      "backgroundColor": "transparent",
+      "boundElements": [],
+      "containerId": "source",
+      "fillStyle": "solid",
+      "fontFamily": 5,
+      "fontSize": 20,
+      "frameId": null,
+      "groupIds": [],
+      "height": 100,
+      "id": "sourceLabel",
+      "isDeleted": false,
+      "lineHeight": 1.25,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "originalText": "FerretDB 1.24\n\nBSON or direct scan\nOnline trigger logs IDs",
+      "roughness": 1,
+      "roundness": null,
+      "seed": 341,
+      "strokeColor": "#142d44",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "text": "FerretDB 1.24\n\nBSON or direct scan\nOnline trigger logs IDs",
+      "textAlign": "center",
+      "type": "text",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 830,
+      "verticalAlign": "middle",
+      "width": 300,
+      "x": 50,
+      "y": 510
+    },
+    {
+      "angle": 0,
+      "backgroundColor": "#e0f2fe",
+      "boundElements": [
+        {
+          "id": "workerLabel",
+          "type": "text"
+        },
+        {
+          "id": "plan",
+          "type": "arrow"
+        },
+        {
+          "id": "copy",
+          "type": "arrow"
+        },
+        {
+          "id": "data",
+          "type": "arrow"
+        }
+      ],
+      "fillStyle": "solid",
+      "frameId": null,
+      "groupIds": [],
+      "height": 170,
+      "id": "worker",
+      "isDeleted": false,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "roughness": 1,
+      "roundness": {
+        "type": 3
+      },
+      "seed": 342,
+      "strokeColor": "#075985",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "type": "rectangle",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 831,
+      "width": 320,
+      "x": 480,
+      "y": 475
+    },
+    {
+      "angle": 0,
+      "autoResize": false,
+      "backgroundColor": "transparent",
+      "boundElements": [],
+      "containerId": "worker",
+      "fillStyle": "solid",
+      "fontFamily": 5,
+      "fontSize": 20,
+      "frameId": null,
+      "groupIds": [],
+      "height": 100,
+      "id": "workerLabel",
+      "isDeleted": false,
+      "lineHeight": 1.25,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "originalText": "Go worker pods\n\nClaim ranges by lock\nMap BSON to SQL rows",
+      "roughness": 1,
+      "roundness": null,
+      "seed": 343,
+      "strokeColor": "#142d44",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "text": "Go worker pods\n\nClaim ranges by lock\nMap BSON to SQL rows",
+      "textAlign": "center",
+      "type": "text",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 832,
+      "verticalAlign": "middle",
+      "width": 300,
+      "x": 490,
+      "y": 510
+    },
+    {
+      "angle": 0,
+      "backgroundColor": "#dcfce7",
+      "boundElements": [
+        {
+          "id": "stageLabel",
+          "type": "text"
+        },
+        {
+          "id": "promote",
+          "type": "arrow"
+        },
+        {
+          "id": "copy",
+          "type": "arrow"
+        }
+      ],
+      "fillStyle": "solid",
+      "frameId": null,
+      "groupIds": [],
+      "height": 170,
+      "id": "stage",
+      "isDeleted": false,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "roughness": 1,
+      "roundness": {
+        "type": 3
+      },
+      "seed": 344,
+      "strokeColor": "#05634d",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "type": "rectangle",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 833,
+      "width": 320,
+      "x": 920,
+      "y": 475
+    },
+    {
+      "angle": 0,
+      "autoResize": false,
+      "backgroundColor": "transparent",
+      "boundElements": [],
+      "containerId": "stage",
+      "fillStyle": "solid",
+      "fontFamily": 5,
+      "fontSize": 20,
+      "frameId": null,
+      "groupIds": [],
+      "height": 100,
+      "id": "stageLabel",
+      "isDeleted": false,
+      "lineHeight": 1.25,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "originalText": "PostgreSQL staging\n\nCOPY and checkpoint\nOne WAL-backed commit",
+      "roughness": 1,
+      "roundness": null,
+      "seed": 345,
+      "strokeColor": "#142d44",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "text": "PostgreSQL staging\n\nCOPY and checkpoint\nOne WAL-backed commit",
+      "textAlign": "center",
+      "type": "text",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 834,
+      "verticalAlign": "middle",
+      "width": 300,
+      "x": 930,
+      "y": 510
+    },
+    {
+      "angle": 0,
+      "backgroundColor": "transparent",
+      "boundElements": [],
+      "endArrowhead": "arrow",
+      "endBinding": {
+        "elementId": "coordinator",
+        "focus": 0,
+        "gap": 8
+      },
+      "fillStyle": "solid",
+      "frameId": null,
+      "groupIds": [],
+      "height": 0,
+      "id": "launch",
+      "isDeleted": false,
+      "lastCommittedPoint": null,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          104,
+          0
+        ]
+      ],
+      "roughness": 1,
+      "roundness": null,
+      "seed": 346,
+      "startArrowhead": null,
+      "startBinding": {
+        "elementId": "operator",
+        "focus": 0,
+        "gap": 8
+      },
+      "strokeColor": "#42647e",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "type": "arrow",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 835,
+      "width": 104,
+      "x": 368,
+      "y": 235
+    },
+    {
+      "angle": 0,
+      "backgroundColor": "transparent",
+      "boundElements": [],
+      "endArrowhead": "arrow",
+      "endBinding": {
+        "elementId": "public",
+        "focus": 0,
+        "gap": 8
+      },
+      "fillStyle": "solid",
+      "frameId": null,
+      "groupIds": [],
+      "height": 0,
+      "id": "publish",
+      "isDeleted": false,
+      "lastCommittedPoint": null,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          104,
+          0
+        ]
+      ],
+      "roughness": 1,
+      "roundness": null,
+      "seed": 347,
+      "startArrowhead": null,
+      "startBinding": {
+        "elementId": "coordinator",
+        "focus": 0,
+        "gap": 8
+      },
+      "strokeColor": "#42647e",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "type": "arrow",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 836,
+      "width": 104,
+      "x": 808,
+      "y": 235
+    },
+    {
+      "angle": 0,
+      "backgroundColor": "transparent",
+      "boundElements": [],
+      "endArrowhead": "arrow",
+      "endBinding": {
+        "elementId": "worker",
+        "focus": 0,
+        "gap": 8
+      },
+      "fillStyle": "solid",
+      "frameId": null,
+      "groupIds": [],
+      "height": 0,
+      "id": "data",
+      "isDeleted": false,
+      "lastCommittedPoint": null,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          104,
+          0
+        ]
+      ],
+      "roughness": 1,
+      "roundness": null,
+      "seed": 348,
+      "startArrowhead": null,
+      "startBinding": {
+        "elementId": "source",
+        "focus": 0,
+        "gap": 8
+      },
+      "strokeColor": "#42647e",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "type": "arrow",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 837,
+      "width": 104,
+      "x": 368,
+      "y": 560
+    },
+    {
+      "angle": 0,
+      "backgroundColor": "transparent",
+      "boundElements": [],
+      "endArrowhead": "arrow",
+      "endBinding": {
+        "elementId": "stage",
+        "focus": 0,
+        "gap": 8
+      },
+      "fillStyle": "solid",
+      "frameId": null,
+      "groupIds": [],
+      "height": 0,
+      "id": "copy",
+      "isDeleted": false,
+      "lastCommittedPoint": null,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          104,
+          0
+        ]
+      ],
+      "roughness": 1,
+      "roundness": null,
+      "seed": 349,
+      "startArrowhead": null,
+      "startBinding": {
+        "elementId": "worker",
+        "focus": 0,
+        "gap": 8
+      },
+      "strokeColor": "#42647e",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "type": "arrow",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 838,
+      "width": 104,
+      "x": 808,
+      "y": 560
+    },
+    {
+      "angle": 0,
+      "backgroundColor": "transparent",
+      "boundElements": [],
+      "endArrowhead": "arrow",
+      "endBinding": {
+        "elementId": "public",
+        "focus": 0,
+        "gap": 8
+      },
+      "fillStyle": "solid",
+      "frameId": null,
+      "groupIds": [],
+      "height": 139,
+      "id": "promote",
+      "isDeleted": false,
+      "lastCommittedPoint": null,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          -139
+        ]
+      ],
+      "roughness": 1,
+      "roundness": null,
+      "seed": 350,
+      "startArrowhead": null,
+      "startBinding": {
+        "elementId": "stage",
+        "focus": 0,
+        "gap": 8
+      },
+      "strokeColor": "#42647e",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "type": "arrow",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 839,
+      "width": 0,
+      "x": 1080,
+      "y": 467
+    },
+    {
+      "angle": 0,
+      "backgroundColor": "transparent",
+      "boundElements": [],
+      "endArrowhead": "arrow",
+      "endBinding": {
+        "elementId": "worker",
+        "focus": 0,
+        "gap": 8
+      },
+      "fillStyle": "solid",
+      "frameId": null,
+      "groupIds": [],
+      "height": 139,
+      "id": "plan",
+      "isDeleted": false,
+      "lastCommittedPoint": null,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          139
+        ]
+      ],
+      "roughness": 1,
+      "roundness": null,
+      "seed": 351,
+      "startArrowhead": null,
+      "startBinding": {
+        "elementId": "coordinator",
+        "focus": 0,
+        "gap": 8
+      },
+      "strokeColor": "#42647e",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "type": "arrow",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 840,
+      "width": 0,
+      "x": 640,
+      "y": 328
+    },
+    {
+      "angle": 0,
+      "backgroundColor": "transparent",
+      "boundElements": [],
+      "endArrowhead": "arrow",
+      "endBinding": {
+        "elementId": "coordinator",
+        "focus": 0,
+        "gap": 8
+      },
+      "fillStyle": "solid",
+      "frameId": null,
+      "groupIds": [],
+      "height": 139,
+      "id": "verify",
+      "isDeleted": false,
+      "lastCommittedPoint": null,
+      "link": null,
+      "locked": false,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          247,
+          -139
+        ]
+      ],
+      "roughness": 1,
+      "roundness": null,
+      "seed": 352,
+      "startArrowhead": null,
+      "startBinding": {
+        "elementId": "source",
+        "focus": 0,
+        "gap": 8
+      },
+      "strokeColor": "#42647e",
+      "strokeStyle": "solid",
+      "strokeWidth": 2,
+      "type": "arrow",
+      "updated": 1,
+      "version": 1,
+      "versionNonce": 841,
+      "width": 247,
+      "x": 285,
+      "y": 467
+    }
+  ],
+  "files": {},
+  "source": "https://excalidraw.com",
+  "type": "excalidraw",
+  "version": 2
+}

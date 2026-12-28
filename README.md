@@ -2,6 +2,8 @@
 
 # Graft
 
+[High-level design and ACID guarantees](docs/HLD.md) · [Editable Excalidraw architecture](docs/graft.excalidraw)
+
 Copy one FerretDB collection into a new PostgreSQL table. The default mode requires paused writes.
 
 Set `FERRETDB_URI` and `DATABASE_URL` in the environment. Pause writes before starting and keep them paused through verification. Graft cannot enforce this. The verification scan cannot protect against writes that arrive after it reads a document.
