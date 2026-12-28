@@ -55,7 +55,7 @@ Keep writes paused until staging succeeds. Graft reads in ID order, which can re
 
 The final manifest records the row and chunk counts and a hash of all chunk digests in order. A retry scans the source again. It reuses identical chunks and stops if a chunk changed.
 
-Restore uses one PostgreSQL writer and an ordinary table. It commits each chunk with its checkpoint. Rerun the same command to resume. Graft reads the full snapshot again and checks the ordered digest, BSON, JSON, mapped values and row count. A completed restore verifies the published table on retry.
+Restore uses one PostgreSQL writer and an ordinary table. While PostgreSQL writes a chunk, Graft downloads and checks the next one. This can hold one extra chunk in memory. The writer commits each chunk and its checkpoint together in order. Rerun the same command to resume. Graft reads the full snapshot again and checks the ordered digest, BSON, JSON, mapped values and row count. A completed restore verifies the published table on retry.
 
 The [operator](../operator/README.md#s3-snapshots) runs stage and restore as separate single-pod Jobs. Snapshots cannot use live capture or distributed workers.
 

@@ -177,3 +177,22 @@ Run `go test -run '^$' -bench '^BenchmarkSnapshotChunk$' -benchmem -count=3`. Th
 These are Apple M5 medians from three runs at `94af222` and `93c35ed`. Allocated MB counts all Go allocations per operation, including the test server. Peak memory, network speed and database work require separate measurements.
 
 For a real round trip, set the FerretDB and destination test URLs above. Set `GRAFT_TEST_S3_URI` to a disposable S3 prefix with read and write access. Run `go test -count=1 -v -run '^TestSnapshot(RoundTrip|ChunkBoundaries)$'`. The tests leave objects under unique prefixes. Use a bucket lifecycle rule to expire them.
+
+## Verified S3 restore
+
+Set `GRAFT_BENCH_S3_URI` to an existing [staged snapshot](migrations.md#s3-snapshots) and `GRAFT_TEST_DATABASE_URL` to a disposable PostgreSQL database. The benchmark reads the snapshot twice, verifies the destination and publishes it. It drops its generated table and removes the receipt outside the timer.
+
+```sh
+go test -run '^$' -bench '^BenchmarkSnapshotRestore$' -benchtime=1x -count=7 -benchmem
+```
+
+On an Apple M5, local Linux arm64 containers shared two CPUs. SeaweedFS served 80,000 synthetic orders over HTTPS in 11 chunks (89.2 MB of BSON). PostgreSQL 16 stored the ID, JSON and original BSON. We alternated the builds and ran seven restores each after a warm-up.
+
+| Download strategy | Median time | Verified docs/s | Range |
+|---|---:|---:|---:|
+| Wait for each commit | 2.749 s | 29,103 | 2.402–3.255 s |
+| Read one chunk ahead | 2.565 s | 31,185 | 2.417–3.417 s |
+
+The median improved by 7% in documents per second. The run times overlap. Measure against your own network, storage and row sizes before sizing a deployment.
+
+We killed a restore process after 7,523 rows had committed. The target remained hidden. The retry resumed at chunk 1 and published 80,000 unique IDs with no checkpoint left. To test a missing middle chunk separately, set `GRAFT_TEST_S3_URI` to a disposable writable prefix and run `go test -v -count=1 -run '^TestRestoreMissingChunkResume$'` with the same test database.
