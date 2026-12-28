@@ -1,0 +1,47 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: graftmigrations.graft.atharvamhaske.dev
+spec:
+  group: graft.atharvamhaske.dev
+  scope: Namespaced
+  names:
+    plural: graftmigrations
+    singular: graftmigration
+    kind: GraftMigration
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - {name: Table, type: string, jsonPath: .spec.table}
+        - {name: Phase, type: string, jsonPath: .status.phase}
+        - {name: Job, type: string, jsonPath: .status.jobName}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [database, collection, table]
+              x-kubernetes-validations:
+                - rule: self == oldSelf
+                  message: Create a new migration to change the spec
+              properties:
+                database: {type: string, minLength: 1, maxLength: 63}
+                collection: {type: string, minLength: 1, maxLength: 255}
+                table: {type: string, minLength: 1, maxLength: 63}
+                batchRows: {type: integer, format: int64, minimum: 1, default: 2000}
+                mappings:
+                  type: array
+                  maxItems: 1597
+                  items: {type: string, minLength: 1, maxLength: 71}
+            status:
+              type: object
+              properties:
+                phase: {type: string, enum: [Pending, Running, Succeeded, Failed]}
+                jobName: {type: string}
+                message: {type: string}

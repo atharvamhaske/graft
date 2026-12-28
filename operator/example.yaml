@@ -1,0 +1,9 @@
+apiVersion: graft.atharvamhaske.dev/v1alpha1
+kind: GraftMigration
+metadata:
+  name: orders
+spec:
+  database: shop
+  collection: orders
+  table: orders_managed
+  mappings: ["customer:text", "qty:bigint", "paid:boolean"]

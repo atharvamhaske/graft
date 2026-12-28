@@ -1,0 +1,66 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: graft-operator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: graft-operator
+rules:
+  - apiGroups: [graft.atharvamhaske.dev]
+    resources: [graftmigrations]
+    verbs: [list]
+  - apiGroups: [graft.atharvamhaske.dev]
+    resources: [graftmigrations/status]
+    verbs: [update]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: graft-operator
+subjects:
+  - kind: ServiceAccount
+    name: graft-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: graft-operator
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: graft-operator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: graft-operator
+  template:
+    metadata:
+      labels:
+        app: graft-operator
+    spec:
+      serviceAccountName: graft-operator
+      containers:
+        - name: operator
+          image: graft-operator:local
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: WORKER_IMAGE
+              value: graft:local
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
