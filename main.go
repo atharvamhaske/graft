@@ -62,6 +62,14 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		}
 	}
 	liveURL := os.Getenv("GRAFT_SOURCE_PG")
+	reader := os.Getenv("GRAFT_READER")
+	direct := reader == "postgres"
+	if reader != "" && reader != "wire" && !direct {
+		return 0, 0, fmt.Errorf("GRAFT_READER must be wire or postgres")
+	}
+	if direct && liveURL == "" {
+		return 0, 0, fmt.Errorf("postgres reader requires GRAFT_SOURCE_PG")
+	}
 	clientOptions := options.Client().ApplyURI(os.Getenv("FERRETDB_URI"))
 	if liveURL != "" && (clientOptions.Auth == nil || clientOptions.Auth.Username == "") {
 		return 0, 0, fmt.Errorf("live capture requires the FerretDB backend role in FERRETDB_URI")
@@ -115,8 +123,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		definitions = append(definitions, pgx.Identifier{col.name}.Sanitize()+" "+col.sqlType)
 	}
 	schema := " (" + strings.Join(definitions, ", ") + ")"
-	filter := bson.D{}
-	find := options.Find()
+	var single idRange
 	var copied int64
 	var idKind bson.Type
 	var durableID string
@@ -127,6 +134,9 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		}
 		if workers > 1 {
 			parts = append(parts, "workers", strconv.Itoa(workers))
+		}
+		if direct {
+			parts = append(parts, "postgres")
 		}
 		signature := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 		if liveURL != "" {
@@ -154,9 +164,9 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			return 0, 0, err
 		}
 		table, copied, idKind = stage, n, key.Type
-		find.SetSort(bson.D{{Key: "_id", Value: 1}})
+
 		if copied > 0 {
-			filter = bson.D{{Key: "_id", Value: bson.M{"$gt": key}}}
+			single = idRange{copied: copied, last: append([]byte{byte(key.Type)}, key.Value...)}
 		}
 	}
 	if changes != nil {
@@ -168,7 +178,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			return 0, 0, err
 		}
 	}
-	plan := copyPlan{changes: changes, coll: coll, table: table, fields: fields, cols: cols, batch: batch}
+	plan := copyPlan{direct: direct, changes: changes, coll: coll, table: table, fields: fields, cols: cols, batch: batch}
 	var count, size int64
 	var scan batchScan
 	if workers > 1 {
@@ -177,11 +187,11 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			return 0, 0, err
 		}
 	} else {
-		cursor, err := coll.Find(ctx, filter, find)
+		cursor, err := plan.open(ctx, single)
 		if err != nil {
 			return 0, 0, err
 		}
-		defer cursor.Close(context.Background())
+		defer cursor.close(context.Background())
 		scan = batchScan{cursor: cursor, encoder: newRowEncoder(), kind: idKind}
 	}
 	done := false
@@ -534,7 +544,7 @@ func publish(ctx context.Context, tx pgx.Tx, table pgx.Identifier, name string, 
 }
 
 type batchScan struct {
-	cursor  *mongo.Cursor
+	cursor  sourceCursor
 	encoder *rowEncoder
 	kind    bson.Type
 	done    bool
@@ -548,11 +558,14 @@ func (s *batchScan) copy(ctx context.Context, tx pgx.Tx, p copyPlan) (int64, []b
 		if p.batch > 0 && rowsRead == p.batch {
 			return nil, nil
 		}
-		if !s.cursor.Next(ctx) {
-			s.done = true
-			return nil, s.cursor.Err()
+		raw, err := s.cursor.next(ctx)
+		if err != nil {
+			return nil, err
 		}
-		raw := s.cursor.Current
+		if raw == nil {
+			s.done = true
+			return nil, nil
+		}
 		row, err := s.encoder.documentRow(raw, p.cols...)
 		if err != nil {
 			return nil, err

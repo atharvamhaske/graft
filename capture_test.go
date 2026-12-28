@@ -76,6 +76,15 @@ func TestCapture(t *testing.T) {
 }
 
 func TestResumeCapture(t *testing.T) {
+	for _, reader := range []string{"wire", "postgres"} {
+		t.Run(reader, func(t *testing.T) {
+			t.Setenv("GRAFT_READER", reader)
+			testResumeCapture(t)
+		})
+	}
+}
+
+func testResumeCapture(t *testing.T) {
 	url := os.Getenv("GRAFT_TEST_SOURCE_PG")
 	if url == "" {
 		t.Skip("set GRAFT_TEST_SOURCE_PG for PostgreSQL-backed FerretDB")

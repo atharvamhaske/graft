@@ -52,7 +52,7 @@ func (p copyPlan) rangePlan(ctx context.Context, conn *pgx.Conn, target string, 
 	}
 	stride := max(int64(1), (expected-1)/int64(workers)+1)
 	if p.changes != nil {
-		parts, err = p.changes.backendRanges(ctx, workers, stride)
+		parts, err = p.changes.backendRanges(ctx, workers, stride, p.direct)
 	} else {
 		parts, err = scanRanges(ctx, p.coll, workers, stride)
 	}
@@ -100,7 +100,7 @@ func scanRanges(ctx context.Context, coll *mongo.Collection, workers int, stride
 }
 
 // Use the same FerretDB storage layout as the change journal. Only split keys cross the wire.
-func (c *capture) backendRanges(ctx context.Context, workers int, stride int64) ([]idRange, error) {
+func (c *capture) backendRanges(ctx context.Context, workers int, stride int64, direct bool) ([]idRange, error) {
 	rows, err := c.conn.Query(ctx, `SELECT kind, array_agg(value ORDER BY pos)
  FILTER (WHERE pos>0 AND pos%$1=0 AND pos/$1<$2)
  FROM (SELECT _jsonb#>>'{$s,p,_id,t}' AS kind, _jsonb->>'_id' AS value,
@@ -123,7 +123,7 @@ func (c *capture) backendRanges(ctx context.Context, workers int, stride int64) 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if kind == "string" {
+	if kind == "string" && !direct {
 		slices.Sort(values)
 	}
 	parts := []idRange{{}}
@@ -143,8 +143,13 @@ func (c *capture) backendRanges(ctx context.Context, workers int, stride int64) 
 	return parts, nil
 }
 
-func (r *idRange) filter() (bson.D, error) {
-	bounds := bson.D{}
+type idBound struct {
+	op    string
+	value bson.RawValue
+}
+
+func (r *idRange) bounds() ([]idBound, error) {
+	var bounds []idBound
 	op, lower := "$gte", r.lower
 	if r.copied > 0 {
 		if len(r.last) == 0 {
@@ -163,15 +168,28 @@ func (r *idRange) filter() (bson.D, error) {
 		if err := v.Validate(); err != nil {
 			return nil, err
 		}
-		bounds = append(bounds, bson.E{Key: bound.op, Value: v})
+		bounds = append(bounds, idBound{bound.op, v})
+	}
+	return bounds, nil
+}
+
+func (r *idRange) filter() (bson.D, error) {
+	bounds, err := r.bounds()
+	if err != nil {
+		return nil, err
 	}
 	if len(bounds) == 0 {
 		return bson.D{}, nil
 	}
-	return bson.D{{Key: "_id", Value: bounds}}, nil
+	ops := bson.D{}
+	for _, b := range bounds {
+		ops = append(ops, bson.E{Key: b.op, Value: b.value})
+	}
+	return bson.D{{Key: "_id", Value: ops}}, nil
 }
 
 type copyPlan struct {
+	direct  bool
 	changes *capture
 	coll    *mongo.Collection
 	table   pgx.Identifier
@@ -198,15 +216,11 @@ func (p copyPlan) parallel(ctx context.Context, conn *pgx.Conn, target string, w
 				return err
 			}
 			defer worker.Close(context.Background())
-			filter, err := r.filter()
+			cursor, err := p.open(ctx, *r)
 			if err != nil {
 				return err
 			}
-			cursor, err := p.coll.Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}))
-			if err != nil {
-				return err
-			}
-			defer cursor.Close(context.Background())
+			defer cursor.close(context.Background())
 			scan := batchScan{cursor: cursor, encoder: newRowEncoder()}
 			if len(r.last) > 0 {
 				scan.kind = bson.Type(r.last[0])

@@ -111,7 +111,7 @@ func TestBackendRanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.close()
-	parts, err := c.backendRanges(ctx, 3, 2)
+	parts, err := c.backendRanges(ctx, 3, 2, false)
 	if err != nil || len(parts) != 3 {
 		t.Fatalf("ranges: %v, %v", parts, err)
 	}
@@ -134,7 +134,7 @@ func TestBackendRanges(t *testing.T) {
 	if _, err := coll.InsertOne(ctx, bson.M{"_id": "mixed"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.backendRanges(ctx, 3, 2); err == nil {
+	if _, err := c.backendRanges(ctx, 3, 2, false); err == nil {
 		t.Fatal("accepted mixed IDs")
 	}
 }
