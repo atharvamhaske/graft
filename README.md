@@ -3,7 +3,7 @@
   <img src="assets/brand/horizontal.svg" width="180" alt="Graft">
 </picture>
 
-[Website](https://graft-db.pages.dev/) · [Quickstart](docs/lab.md) · [Documentation](docs/README.md) · [Dashboard routes](#dashboard-routes) · [Install with Helm](docs/helm.md) · [Operator](operator/README.md) · [Benchmarks](#performance)
+[Website](https://graft-db.pages.dev/) · [Replay a failed migration](https://graft-db.pages.dev/pilot) · [Quickstart](docs/lab.md) · [Documentation](docs/README.md) · [Dashboard routes](#dashboard-routes) · [Install with Helm](docs/helm.md) · [Operator](operator/README.md) · [Benchmarks](#performance)
 
 Graft copies one FerretDB collection into a new PostgreSQL table. It keeps the original BSON and a JSON copy. You choose which fields get SQL columns. Direct copies and S3 restores check every row before the table appears.
 
@@ -27,7 +27,11 @@ The [Tilt lab](docs/lab.md) starts FerretDB, PostgreSQL and the [Kubernetes oper
 
 With Tilt running, use the same kubeconfig to [run a sample](docs/lab.md#run-the-samples) or open the [dashboard](#dashboard-routes).
 
-To rehearse a failed migration in Docker, try [Graft Pilot](pilot/README.md). It changes one order during the copy, checks that Graft blocks publication, then restores a clean snapshot and verifies all 1,000 orders on retry. Run `make -C pilot local` after pulling the [Docker images](pilot/README.md#reproduce-locally).
+## Graft Pilot
+
+[Replay the Sprite run](https://graft-db.pages.dev/pilot) · [Run it in Docker](pilot/README.md#reproduce-locally) · [Verify the signed audit](pilot/README.md#verify-an-audit)
+
+A PostgreSQL trigger changed order 42’s quantity from 3 to 4. Graft blocked publication. After a checkpoint restore on Fly Sprites, the retry matched all 1,000 orders. The replay uses recorded timings and needs no account.
 
 ## Migration paths
 

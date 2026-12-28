@@ -1,14 +1,20 @@
 # Graft Pilot
 
-[Explore the recorded Sprite run](https://graft-db.pages.dev/pilot) · [Download the signed audit](https://graft-db.pages.dev/evidence/87f475ebd41a.zip)
+[Replay the run](https://graft-db.pages.dev/pilot) · [Run locally](#reproduce-locally) · [Set up Sprites](SPRITES.md) · [Verify the audit](#verify-an-audit)
 
-A personal agent for rehearsing a FerretDB migration in isolation. It tests whether [Graft](../README.md) catches one corrupted order before publishing, then verifies a clean retry.
+Graft Pilot rehearses a FerretDB migration in isolation. It changes one order, checks that [Graft](../README.md) blocks publication, restores a clean checkpoint and verifies the retry.
 
-Built for Fly.io Hack-mas 2026. Pilot uses the Graft engine from this checkout. The [original engine](https://github.com/atharvamhaske/graft/tree/c5c7a4e93171bd79be40699ec65b3caa33830d7c) predates the event.
+[![Graft Pilot replay showing the failed copy of order 42](../assets/pilot.png)](https://graft-db.pages.dev/pilot)
 
-Use disposable fixtures only. Never connect the fault injector to a production database.
+## What happened to order 42?
 
-[Sprite setup](SPRITES.md) uses Pinecone to remember verified recoveries. Download signed audits directly from the dashboard. The recorded run above predates the connector.
+On December 28, 2026, a PostgreSQL trigger changed the staged quantity from 3 to 4. Graft refused to publish the table. Fly restored the disposable fork in 4.061 seconds. The retry matched the original BSON and mapped values for all 1,000 orders.
+
+Choose `Replay run` to step through the recording, or select a phase to inspect it. Playback is condensed. The [raw events](https://graft-db.pages.dev/evidence/87f475ebd41a.json) preserve the measured durations.
+
+The workstation drove the Fly CLI and signed this run. The databases ran on Sprites. The recording predates the private controller and Pinecone integration. The [automated setup](SPRITES.md) uses Pinecone through the Sprite gateway to look up verified recoveries. A live gateway run is still pending.
+
+Pilot was built for Fly.io Hack-mas 2026 in this repository. It wraps the [existing Graft engine](https://github.com/atharvamhaske/graft/tree/c5c7a4e93171bd79be40699ec65b3caa33830d7c). Use disposable fixtures only.
 
 ## Reproduce locally
 
@@ -45,14 +51,30 @@ Open [127.0.0.1:8080](http://127.0.0.1:8080) and choose `Run local rehearsal`. O
 
 ## Verify an audit
 
-Choose `Verify ZIP` in the dashboard to compare the archive with the run report using SHA-256. Then choose `Change one byte`. The browser changes a copy in memory and shows its new digest. The stored ZIP stays intact. This checks file integrity. Use the steps below to check the signature.
+On the [replay page](https://graft-db.pages.dev/pilot#audit), choose `Verify ZIP` to compare the download with the recorded SHA-256. The local dashboard also lets you change one byte in memory to see a mismatch.
 
-Download the ZIP from a verified run. Compare its SHA-256 with the value you recorded separately from the dashboard. Extract it into an empty directory and run these commands there with OpenSSL 3.
+To verify the published run independently, use OpenSSL 3, curl, unzip and shasum. The first check pins the ZIP to this README. The next two verify the Ed25519 signature and every file in the signed manifest.
 
 ```sh
-openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in SHA256SUMS -sigfile signature.bin
-shasum -a 256 -c SHA256SUMS
+(
+  set -e
+  cd "$(mktemp -d)"
+  curl -fsSLo audit.zip https://graft-db.pages.dev/evidence/87f475ebd41a.zip
+  echo '468418d7e3ca04911823133b0c73641a23e322203d452fb5f9793fba1b871c50  audit.zip' | shasum -a 256 -c -
+  unzip -q audit.zip
+  openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in SHA256SUMS -sigfile signature.bin
+  shasum -a 256 -c SHA256SUMS
+  pwd
+)
 ```
+
+The last line prints the audit directory. From there, rebuild the ordered digest from the binary row hashes with `xxd` and compare it with the final `digest` in `report.json`.
+
+```sh
+tail -n +2 rows.csv | cut -d, -f2 | xxd -r -p | shasum -a 256
+```
+
+For your own run, use its ZIP and independently saved digest instead of the published pair above.
 
 Each run uses a fresh Ed25519 signing key in memory. The signature protects the manifest. Anyone can replace a whole self-signed ZIP, so retain the separate ZIP digest. The signature alone cannot identify the operator.
 

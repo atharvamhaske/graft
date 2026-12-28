@@ -12,6 +12,10 @@ Graft copies a FerretDB collection into a new PostgreSQL table. Each row keeps t
 
 Already have both databases? [Run the Go CLI](migrations.md#run-the-cli) without Kubernetes. Pause source writes until verification finishes.
 
+## Rehearse a failure
+
+[Replay the recorded migration](https://graft-db.pages.dev/pilot) or [run Graft Pilot locally](../pilot/README.md#reproduce-locally). The Docker lab uses disposable volumes. The [Sprite guide](../pilot/SPRITES.md) covers native checkpoints, private networking and Pinecone.
+
 ## Choose a migration
 
 | What you have | What to run |

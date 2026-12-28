@@ -1,6 +1,6 @@
 # Rehearsing on Sprites 2
 
-[Run 87f475ebd41a](https://graft-db.pages.dev/pilot#run) used the Fly CLI to checkpoint, fork, inject a fault, restore and verify 1,000 rows on Sprites. The database ran inside the fork. The workstation drove the CLI and signed the audit. This run did not use the private controller, Box or Pinecone.
+[Run 87f475ebd41a](https://graft-db.pages.dev/pilot#run) used the Fly CLI to checkpoint, fork, inject a fault, restore and verify 1,000 rows on Sprites. The database ran inside the fork. The workstation drove the CLI and signed the audit. It predates the private controller and Pinecone integration. [Verify the signed report](README.md#verify-an-audit) without starting a Sprite.
 
 Run workstation commands from the `pilot/` directory of the Graft checkout.
 
@@ -105,7 +105,7 @@ Check `fly sprites list -o "$ORG"` after the run. A controller crash or interrup
 
 ## Acceptance and recording
 
-1. Show a real run with backend `sprite` and a fresh run ID.
+1. Show a real run with backend `sprite` and a fresh run ID. The published `sprite-cli` replay cannot demonstrate private networking or gateway access.
 2. Show the fork ID, original checkpoint and failed publication for order 42.
 3. Show the recovery decision and successful restore against the fork's own checkpoint.
 4. Confirm all 1,000 rows, the ordered BSON digest and a published destination.
