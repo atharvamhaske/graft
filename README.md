@@ -7,6 +7,16 @@
 
 Graft copies one FerretDB collection into a new PostgreSQL table. It keeps the original BSON and a JSON copy. You choose which fields get SQL columns. Direct copies and S3 restores check every row before the table appears.
 
+## Graft Pilot
+
+[Graft Pilot](pilot/README.md) is the Hack-mas entry. It uses Graft to rehearse a migration on a disposable copy. A trigger changed order 42’s quantity from 3 to 4. Graft blocked publication. After a Sprite restore, all 1,000 orders matched.
+
+[Watch 54 seconds](https://graft-db.pages.dev/evidence/pilot-walkthrough.mp4) · [Explore the run](https://graft-db.pages.dev/pilot#audit) · [Pinecone receipt](pilot/evidence/pinecone-check.json) · [Run locally](pilot/README.md#reproduce-locally)
+
+[![Pilot dashboard with run history, recovery timings and verification results](assets/pilot-dashboard.png)](https://graft-db.pages.dev/pilot#run)
+
+## How Graft moves data
+
 ![Direct copy and S3 snapshot paths](docs/graft.png)
 
 [Edit in Excalidraw](docs/graft.excalidraw) · [Read about recovery](docs/HLD.md)
@@ -26,12 +36,6 @@ This copies `shop.orders` to `public.orders_import`. Graft never replaces an exi
 The [Tilt lab](docs/lab.md) starts FerretDB, PostgreSQL and the [Kubernetes operator](operator/README.md) on a disposable kind cluster. It includes four orders, 10 users and 200 todos.
 
 With Tilt running, use the same kubeconfig to [run a sample](docs/lab.md#run-the-samples) or open the [dashboard](#dashboard-routes).
-
-## Graft Pilot
-
-[Replay the Sprite run](https://graft-db.pages.dev/pilot) · [Run it in Docker](pilot/README.md#reproduce-locally) · [Verify the signed audit](pilot/README.md#verify-an-audit)
-
-A PostgreSQL trigger changed order 42’s quantity from 3 to 4. Graft blocked publication. After a checkpoint restore on Fly Sprites, the retry matched all 1,000 orders. The replay uses recorded timings and needs no account.
 
 ## Migration paths
 

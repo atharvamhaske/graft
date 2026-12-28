@@ -1,28 +1,50 @@
 # Graft Pilot
 
-[Replay the run](https://graft-db.pages.dev/pilot) · [Pinecone proof](#pinecone-gateway-check) · [Run locally](#reproduce-locally) · [Set up Sprites](SPRITES.md) · [Verify the audit](#verify-an-audit)
+[Watch the 54-second demo](https://graft-db.pages.dev/evidence/pilot-walkthrough.mp4) · [Interactive replay](https://graft-db.pages.dev/pilot) · [Run locally](#reproduce-locally) · [Sprite setup](SPRITES.md) · [Verify the audit](#verify-an-audit)
 
-Graft Pilot rehearses a FerretDB migration in isolation. It changes one order, checks that [Graft](../README.md) blocks publication, restores a clean checkpoint and verifies the retry.
+Graft Pilot rehearses a FerretDB migration on a disposable copy. It introduces one wrong quantity, checks that Graft blocks publication, restores a clean checkpoint and verifies every row on retry.
 
-[![Graft Pilot replay showing the failed copy of order 42](../assets/pilot.png)](https://graft-db.pages.dev/pilot)
+Pilot is the Fly.io Hack-mas entry. The [Graft migration engine](https://github.com/atharvamhaske/graft/tree/c5c7a4e93171bd79be40699ec65b3caa33830d7c) predates the event. Never run the fault injector on production data.
 
-## What happened to order 42?
+[![Graft Pilot dashboard showing the five measured phases](../assets/pilot-dashboard.png)](https://graft-db.pages.dev/pilot#audit)
 
-On December 28, 2026, a PostgreSQL trigger changed the staged quantity from 3 to 4. Graft refused to publish the table. Fly restored the disposable fork in 4.061 seconds. The retry matched the original BSON and mapped values for all 1,000 orders.
+## What ran on Fly
 
-Choose `Replay run` to step through the recording, or select a phase to inspect it. Playback is condensed. The [raw events](https://graft-db.pages.dev/evidence/87f475ebd41a.json) preserve the measured durations.
+| Evidence | Result |
+|---|---|
+| [Recorded migration](https://graft-db.pages.dev/evidence/87f475ebd41a.json) | A trigger changed order 42 from 3 to 4. Graft kept the target unpublished. |
+| [Recovery](https://graft-db.pages.dev/pilot#run) | Fly restored the fork in 4.061 s. The retry matched all 1,000 rows. |
+| [Signed ZIP](https://graft-db.pages.dev/evidence/87f475ebd41a.zip) | Includes the quantity difference, row hashes, report, timeline and SQL preview. |
+| [Separate Pinecone search](evidence/pinecone-check.json) | A temporary Sprite received HTTP 200 in 484 ms through the gateway. |
 
-The workstation drove the Fly CLI and signed this run. The databases ran on Sprites. The recording predates the private controller and Pinecone integration.
+The workstation drove the Fly CLI and signed the migration report. The databases ran on Sprites. The combined WireGuard controller, Pinecone lookup during a fault and write-back after verification still need a live rehearsal.
 
-Pilot was built for Fly.io Hack-mas 2026 in this repository. It wraps the [existing Graft engine](https://github.com/atharvamhaske/graft/tree/c5c7a4e93171bd79be40699ec65b3caa33830d7c). Use disposable fixtures only.
+## How it works
+
+![Pilot agent, private controller, disposable database fork, Pinecone and Witness](../docs/pilot.png)
+
+[Edit in Excalidraw](../docs/pilot.excalidraw) · [Deployment guide](SPRITES.md)
+
+1. The controller checkpoints the stopped databases, creates a fork and checkpoints that fork.
+2. Four workers copy the orders. Pilot permits one retry only for the expected difference on order 42.
+3. The agent looks up a verified recovery in Pinecone. An empty result uses the built-in fixture rule. A gateway error stops recovery.
+4. The controller restores the fork. Graft repeats the copy without the trigger. Pilot checks mapped values and BSON hashes before signing the audit.
+5. Witness can independently verify the signed files and rebuild the ordered digest without database access.
 
 ## Pinecone gateway check
 
-In a separate [read-only check](evidence/pinecone-check.json), [Pilot](https://github.com/atharvamhaske/graft/commit/dcc822b) ran inside a temporary Sprite and searched `graft-memory` through `sprite.internal`. Pinecone returned HTTP 200 in 484 ms.
+[Inspect the recorded request](https://graft-db.pages.dev/pilot#gateway) or [repeat the search](SPRITES.md#check-pinecone-from-the-agent). Pilot sent neither an API key nor an Authorization header. Its process reported zero nonempty variables with credential-like names. This scan covers only that process’s environment names.
 
-Pilot sent no `Api-Key` or `Authorization` header. Its process reported zero nonempty variables with credential-like names. The check does not scan files or other processes. The Sprite was deleted immediately afterward.
+### HTTP cassettes
 
-[Reproduce the check](SPRITES.md#check-pinecone-from-the-agent) before starting a migration. This receipt covers search only. The private controller, recovery lookup during a fault and write-back after verification still need an end-to-end Sprite run.
+On an authorized Sprite, set `PILOT_PINECONE_ROUTE` as described in the setup guide. Recording makes one real search and uses provider quota. Choose a new file outside the dashboard’s `.pilot/` directory.
+
+```sh
+bin/pilot record search.json
+bin/pilot replay search.json
+```
+
+Replay uses an offline HTTP transport. It checks the method, path, API version and request digest before passing the recorded response to the same decision logic. The cassette retains only recognized signature and action values and verification flags. It omits credentials, connection IDs and document text. A replay is never evidence of live access. The earlier search receipt contains no response body and cannot serve as a cassette.
 
 ## Reproduce locally
 
@@ -36,15 +58,13 @@ make test
 make local
 ```
 
-Pilot seeds 1,000 orders. It stops FerretDB and PostgreSQL, clones the database volume, and runs four Graft workers. A disposable PostgreSQL trigger changes order 42's quantity from 3 to 4. Pilot checks the actual mismatch, staged quantity and absence of the destination table. Only that failure permits recovery.
-
-A second clone starts from the clean baseline. Pilot reruns Graft and independently checks all 1,000 source and destination BSON hashes and mapped values. The digest covers the concatenated binary SHA-256 row hashes in ID order. Watch for a final `verify` event with `published: true`.
-
-Local events carry `backend: local-docker`. They demonstrate filesystem recovery on Docker volumes. They do not certify a Fly Sprite run. The lab uses loopback ports with no database password, so run it on a trusted workstation. Pilot removes its containers, network and volumes on exit.
+Look for `verify` with `published: true`. Docker clones local volumes for recovery. The lab uses passwordless loopback connections on a trusted workstation and removes its containers, network and volumes on exit.
 
 ## Inspect a run
 
 Run `bin/pilot serve` from the same directory and open [the dashboard](http://127.0.0.1:8080). Follow the latest run or select a saved report from `.pilot/`. Expand phases, pause updates, copy the verified digest, download the selected JSON or check the dashboard process for credential-like variable names. The check never displays values.
+
+Select a phase to open its evidence. Switch between seconds and share of measured time. The [Prometheus endpoint](http://127.0.0.1:8080/metrics) exposes per-run gauges for phase duration, gateway requests, errors and cumulative gateway latency. Use `/metrics?run=<id>` to select a saved run. The timings exclude unmeasured work between phases.
 
 To start a real Docker rehearsal from the dashboard, pull the two images above and run the following.
 
@@ -58,6 +78,28 @@ Open [127.0.0.1:8080](http://127.0.0.1:8080) and choose `Run local rehearsal`. O
 [Sprite deployment and demo](SPRITES.md) covers the private controller, connector grants and what still needs a live test.
 
 ## Verify an audit
+
+From `pilot/`, check the recorded ZIP against the report in this checkout.
+
+```sh
+make build
+run=../site/public/evidence/87f475ebd41a
+bin/pilot witness "$run.zip" "$run.json"
+```
+
+Witness checks the ZIP digest, Ed25519 signature, five manifest entries and all 1,000 ordered row hashes. It reads the archive in memory without extracting it. Trust the report source independently of the ZIP.
+
+### GitHub and GitLab
+
+On a separate Sprite with read-only repository access, Witness can read a report from `site/public/evidence/<run-id>.json` at a pinned commit. Supply the ZIP locally. The GitLab example requires a mirror containing that commit. Both provider paths have local HTTP tests only.
+
+```sh
+rev=c26c786140f0d05a007a40d7aeaaa2b19d313f72
+bin/pilot witness 87f475ebd41a.zip "github/${GITHUB_CONNECTION_ID:?}" atharvamhaske/graft "$rev"
+bin/pilot witness 87f475ebd41a.zip "gitlab/${GITLAB_CONNECTION_ID:?}" "${GITLAB_PROJECT:?}" "$rev"
+```
+
+### Manual verification
 
 On the [replay page](https://graft-db.pages.dev/pilot#audit), choose `Verify ZIP` to compare the download with the recorded SHA-256. The local dashboard also lets you change one byte in memory to see a mismatch.
 
