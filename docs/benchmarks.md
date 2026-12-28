@@ -257,6 +257,14 @@ On an Apple M5 with 16 GiB RAM and Go 1.27.4, one 64 GiB run at `db718df` staged
 
 This exercises the snapshot format and transfer code over loopback. It excludes database I/O, persistent object storage and cloud network latency. Use the [volume recovery test](#restore-after-losing-both-database-volumes) to check a persisted restore.
 
+### Reusing verified chunk digests
+
+The downloader hashes each chunk and compares it with the stored checksum. The verifier now feeds that computed digest into the manifest check in chunk order. This saves one full hash per chunk during verification. Graft still downloads each chunk again after copying.
+
+On the M5, we ran the stream test above with `-graft.snapshot-gib=4` three times per build, alternating which build ran first in each pair. Median read and verification time fell from 2.282 seconds at `9d69845` to 1.997 seconds at `5f35c91`. All six runs produced the same digest. This measures loopback verification only.
+
+We also swapped two intact chunks in a three-chunk SeaweedFS snapshot. Both checksums passed individually. Graft rejected the order, kept 320,000 rows in staging and left the target hidden. After restoring the original objects, Graft resumed at chunk 3, verified all rows and published. The [independent checker](../deploy/seed/verify_test.go) matched every typed ID, BSON document, JSON value and mapped column. Run `go test -race -run '^TestSnapshotRejectsReorderedChunks$' .` for the in-memory order check.
+
 ## S3 chunk memory
 
 Run `go test -run '^$' -bench '^BenchmarkSnapshotChunk$' -benchmem -count=3`. The benchmark sends one 8 MiB chunk through the AWS SDK to a local HTTP test server. Staging packs 1,024 fixed-size documents and writes the manifest. Reading fetches one object with a known length and checks its digest.
