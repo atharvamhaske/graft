@@ -132,6 +132,30 @@ The generator uses a fixed seed and inserts in bounded batches. `fixed` uses the
 
 Timing includes connection setup, copying, checkpointing and verification. It excludes seeding and cleanup. MB/s uses source BSON bytes. B/op measures cumulative Go allocations per migration, not peak memory. Use `-benchtime=3x` to repeat against the same dataset.
 
+### GeoNames open data
+
+Use a tab-separated [GeoNames dump](https://download.geonames.org/export/dump/) from [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The Go benchmark streams all 19 fields into a temporary FerretDB collection in batches of up to 1,000 records or 4 MiB of input, whichever comes first. It converts the GeoNames ID to BSON `_id` and population to int64, keeps other fields as text, and maps name, country and population to SQL columns. Loading and cleanup are outside the timer.
+
+With all three test connection variables set to disposable databases, run the following in the repository root.
+
+```sh
+(
+  set -e
+  lab=$(mktemp -d)
+  curl -fL https://download.geonames.org/export/dump/cities500.zip -o "$lab/cities500.zip"
+  unzip -p "$lab/cities500.zip" cities500.txt > "$lab/cities500.txt"
+  shasum -a 256 "$lab/cities500.txt"
+  export GRAFT_SOURCE_PG="${GRAFT_TEST_SOURCE_PG:?}" GRAFT_READER=postgres GRAFT_BATCH_ROWS=2000
+  for w in 1 4 4 1; do
+    echo "Copy workers $w"
+    GRAFT_WORKERS=$w go test -run '^$' -bench '^BenchmarkGeoNames$' -benchtime=1x \
+      -benchmem -timeout=20m -graft.geonames="$lab/cities500.txt"
+  done
+)
+```
+
+The upstream dump changes daily. Keep the extracted file for repeat runs. For a larger trial, point `-graft.geonames` at the extracted `allCountries.txt` and increase the timeout and database capacity.
+
 ### Online cutover benchmark
 
 With all three test connection variables set, run `go test -run '^$' -bench '^BenchmarkCutover$' -benchtime=3x -benchmem`. The benchmark seeds 20,000 documents and journals 4,096 inserts. Each iteration acquires the source lock, replays changes, verifies all 24,096 rows over the wire and rolls back for reuse. It excludes the initial copy and publication.

@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bufio"
 	"flag"
+	"fmt"
 	"math/rand"
 	"os"
 	"reflect"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -12,9 +16,10 @@ import (
 )
 
 var (
-	benchRows    = flag.Int64("graft.rows", 10000, "documents per migration")
-	benchPayload = flag.Int("graft.payload", 1024, "base binary payload in bytes")
-	benchShape   = flag.String("graft.shape", "fixed", "payload distribution: fixed or mixed")
+	benchGeoNames = flag.String("graft.geonames", "", "path to an extracted GeoNames TSV dump")
+	benchRows     = flag.Int64("graft.rows", 10000, "documents per migration")
+	benchPayload  = flag.Int("graft.payload", 1024, "base binary payload in bytes")
+	benchShape    = flag.String("graft.shape", "fixed", "payload distribution: fixed or mixed")
 )
 
 func benchmarkDocument(id int64, payload int, mixed bool, rng *rand.Rand) (bson.D, int) {
@@ -41,7 +46,7 @@ func BenchmarkMigration(b *testing.B) {
 		b.Fatal("use positive rows and payload, maximum base payload is 8 MiB fixed or 512 KiB mixed")
 	}
 	coll, conn := integrationSource(b)
-	ctx, name := b.Context(), coll.Name()
+	ctx := b.Context()
 	rng := rand.New(rand.NewSource(1))
 	for id := int64(0); id < *benchRows; {
 		docs := make([]any, 0, 1000)
@@ -56,17 +61,89 @@ func BenchmarkMigration(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+	benchmarkCopy(b, conn, coll.Name(), *benchRows, "customer:bigint", "paid:boolean")
+}
+
+func geoName(line string) (bson.D, error) {
+	keys := [...]string{"_id", "name", "ascii_name", "alternate_names", "latitude", "longitude", "feature_class", "feature_code", "country", "cc2", "admin1", "admin2", "admin3", "admin4", "population", "elevation", "dem", "timezone", "modified"}
+	fields := strings.Split(line, "\t")
+	if len(fields) != len(keys) {
+		return nil, fmt.Errorf("got %d fields, want %d", len(fields), len(keys))
+	}
+	doc := make(bson.D, len(keys))
+	for i, key := range keys {
+		doc[i] = bson.E{Key: key, Value: fields[i]}
+		if key == "_id" || key == "population" {
+			n, err := strconv.ParseInt(fields[i], 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", key, err)
+			}
+			doc[i].Value = n
+		}
+	}
+	return doc, nil
+}
+
+func BenchmarkGeoNames(b *testing.B) {
+	if *benchGeoNames == "" {
+		b.Skip("set -graft.geonames to an extracted GeoNames file")
+	}
+	file, err := os.Open(*benchGeoNames)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer file.Close()
+	coll, conn := integrationSource(b)
+	scan := bufio.NewScanner(file)
+	scan.Buffer(nil, 1<<20)
+	var rows int64
+	docs := make([]any, 0, 1000)
+	batchBytes := 0
+	flush := func() {
+		if _, err := coll.InsertMany(b.Context(), docs); err != nil {
+			b.Fatal(err)
+		}
+		clear(docs)
+		docs = docs[:0]
+		batchBytes = 0
+	}
+	for scan.Scan() {
+		doc, err := geoName(scan.Text())
+		if err != nil {
+			b.Fatalf("line %d: %v", rows+1, err)
+		}
+		if len(docs) == cap(docs) || batchBytes+len(scan.Bytes()) > 4<<20 {
+			flush()
+		}
+		docs = append(docs, doc)
+		batchBytes += len(scan.Bytes())
+		rows++
+	}
+	if err := scan.Err(); err != nil {
+		b.Fatal(err)
+	}
+	if rows == 0 {
+		b.Fatal("empty GeoNames file")
+	}
+	if len(docs) > 0 {
+		flush()
+	}
+	benchmarkCopy(b, conn, coll.Name(), rows, "name:text", "country:text", "population:bigint")
+}
+
+func benchmarkCopy(b *testing.B, conn *pgx.Conn, name string, rows int64, mappings ...string) {
+	ctx := b.Context()
 	table := pgx.Identifier{"public", name}.Sanitize()
 	b.ReportAllocs()
 	var size int64
 	for b.Loop() {
-		n, bytesRead, err := migrate(ctx, "graft_test", name, name, "customer:bigint", "paid:boolean")
+		n, bytesRead, err := migrate(ctx, "graft_test", name, name, mappings...)
 		b.StopTimer()
 		if err != nil {
 			b.Fatal(err)
 		}
-		if n != *benchRows {
-			b.Fatalf("copied %d of %d rows", n, *benchRows)
+		if n != rows {
+			b.Fatalf("copied %d of %d rows", n, rows)
 		}
 		size = bytesRead
 		if _, err := conn.Exec(ctx, "DROP TABLE "+table); err != nil {
@@ -80,7 +157,7 @@ func BenchmarkMigration(b *testing.B) {
 		b.StartTimer()
 	}
 	b.SetBytes(size)
-	b.ReportMetric(float64(*benchRows)*float64(b.N)/b.Elapsed().Seconds(), "rows/s")
+	b.ReportMetric(float64(rows)*float64(b.N)/b.Elapsed().Seconds(), "rows/s")
 	b.ReportMetric(float64(size), "BSON-B/op")
 }
 
@@ -182,5 +259,21 @@ func benchmarkCutover(b *testing.B, direct bool) {
 			b.Fatal(err)
 		}
 		c.lock = nil
+	}
+}
+
+func TestGeoName(t *testing.T) {
+	line := "3038999\tSoldeu\tSoldeu\tSol'deu,Сольдеу\t42.57688\t1.66769\tP\tPPL\tAD\t\t02\t\t\t\t602\t\t1832\tEurope/Andorra\t2017-11-06"
+	doc, err := geoName(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc) != 19 || doc[0].Value != int64(3038999) || doc[3].Value != "Sol'deu,Сольдеу" || doc[14].Value != int64(602) || doc[15].Value != "" {
+		t.Fatalf("unexpected row %v", doc)
+	}
+	for _, bad := range []string{"", line + "\textra", "x" + line, strings.Replace(line, "602", "NaN", 1)} {
+		if _, err := geoName(bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
 	}
 }
