@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -10,6 +11,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestObjectStore(t *testing.T) {
@@ -146,15 +150,8 @@ func TestSnapshotUploadAfterGap(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	t.Setenv("GRAFT_S3_ENDPOINT", server.URL)
-	t.Setenv("AWS_ACCESS_KEY_ID", "test")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
-	t.Setenv("AWS_REGION", "us-east-1")
 	ctx := t.Context()
-	s, err := openSnapshot(ctx, "s3://snapshots/run")
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := testSnapshot(t, server.URL)
 	upload := s.uploader()
 	for i := range int64(3) {
 		if err := upload(ctx, i, []byte("stored")); err != nil {
@@ -169,4 +166,82 @@ func TestSnapshotUploadAfterGap(t *testing.T) {
 	if got := strings.Join(calls, " "); got != "GET GET PUT PUT GET PUT GET" {
 		t.Fatalf("unexpected upload requests: %s", got)
 	}
+}
+
+func TestSnapshotSourceFailureCancelsUpload(t *testing.T) {
+	started := make(chan struct{})
+	stopped := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/snapshots/run/0000000000000000.chunk" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		close(started)
+		<-r.Context().Done()
+		close(stopped)
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	s := testSnapshot(t, server.URL)
+	raw, err := bson.Marshal(bson.M{"payload": make([]byte, snapshotChunk/2)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("source disconnected")
+	rows := 0
+	cursor := sourceCursor{next: func(work context.Context) (bson.Raw, error) {
+		rows++
+		if rows <= 2 {
+			return raw, nil
+		}
+		select {
+		case <-started:
+			return nil, failure
+		case <-work.Done():
+			return nil, work.Err()
+		}
+	}}
+	if err := s.write(ctx, cursor, &manifest{}, 3); !errors.Is(err, failure) {
+		t.Fatalf("expected source error, got %v", err)
+	}
+	select {
+	case <-stopped:
+	case <-ctx.Done():
+		t.Fatal("upload outlived source failure")
+	}
+}
+
+func TestSnapshotShortReadSkipsFinalChunk(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request for incomplete snapshot: %s", r.URL.Path)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+	ctx := t.Context()
+	s := testSnapshot(t, server.URL)
+	raw := bson.Raw{5, 0, 0, 0, 0}
+	cursor := sourceCursor{next: func(context.Context) (bson.Raw, error) {
+		doc := raw
+		raw = nil
+		return doc, nil
+	}}
+	if err := s.write(ctx, cursor, &manifest{}, 2); err == nil || !strings.Contains(err.Error(), "read 1 rows, expected 2") {
+		t.Fatalf("expected short read, got %v", err)
+	}
+}
+
+func testSnapshot(t *testing.T, endpoint string) snapshot {
+	t.Helper()
+	t.Setenv("GRAFT_S3_ENDPOINT", endpoint)
+	t.Setenv("AWS_ACCESS_KEY_ID", "test")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+	t.Setenv("AWS_REGION", "us-east-1")
+	ctx := t.Context()
+	s, err := openSnapshot(ctx, "s3://snapshots/run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }

@@ -144,7 +144,9 @@ func (s snapshot) stage(ctx context.Context, db, collection string) error {
 
 func (s snapshot) write(ctx context.Context, cursor sourceCursor, m *manifest, count int64) error {
 	digest := sha256.New()
-	group, work := errgroup.WithContext(ctx)
+	uploads, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	group, work := errgroup.WithContext(uploads)
 	group.SetLimit(4)
 	upload := s.uploader()
 	var chunk []byte
@@ -185,17 +187,21 @@ func (s snapshot) write(ctx context.Context, cursor sourceCursor, m *manifest, c
 		chunk = append(chunk, raw...)
 		m.Rows++
 	}
-	if readErr == nil && len(chunk) > 0 {
-		flush()
-	}
-	if err := group.Wait(); err != nil {
-		return err
+	if readErr == nil && m.Rows != count {
+		readErr = fmt.Errorf("read %d rows, expected %d", m.Rows, count)
 	}
 	if readErr != nil {
-		return readErr
+		// Stop outstanding requests and retain whichever side failed first.
+		cancel(readErr)
+	} else if len(chunk) > 0 {
+		flush()
 	}
-	if m.Rows != count {
-		return fmt.Errorf("read %d rows, expected %d", m.Rows, count)
+	uploadErr := group.Wait()
+	if readErr != nil {
+		return context.Cause(work)
+	}
+	if uploadErr != nil {
+		return uploadErr
 	}
 	m.SHA256 = fmt.Sprintf("%x", digest.Sum(nil))
 	data, err := json.Marshal(m)
