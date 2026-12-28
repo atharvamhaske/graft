@@ -3,10 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -75,7 +75,7 @@ func (s *objectStore) put(ctx context.Context, key string, data []byte) error {
 }
 
 func (s *objectStore) get(ctx context.Context, key string, maxBytes int64) ([]byte, error) {
-	if maxBytes < 0 || maxBytes == math.MaxInt64 {
+	if maxBytes < 0 || maxBytes > maxDocument+sha256.Size {
 		return nil, errors.New("invalid S3 object size limit")
 	}
 	obj, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key})
@@ -87,12 +87,20 @@ func (s *objectStore) get(ctx context.Context, key string, maxBytes int64) ([]by
 		return nil, err
 	}
 	defer obj.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(obj.Body, maxBytes+1))
-	if err != nil {
+	tooLarge := func() error { return fmt.Errorf("object %q exceeds %d bytes", key, maxBytes) }
+	var data bytes.Buffer
+	if n := obj.ContentLength; n != nil && *n > 0 {
+		if *n > maxBytes {
+			return nil, tooLarge()
+		}
+		// Leave room for ReadFrom's final EOF and checksum check.
+		data.Grow(int(*n) + bytes.MinRead)
+	}
+	if _, err := data.ReadFrom(io.LimitReader(obj.Body, maxBytes+1)); err != nil {
 		return nil, err
 	}
-	if int64(len(data)) > maxBytes {
-		return nil, fmt.Errorf("object %q exceeds %d bytes", key, maxBytes)
+	if int64(data.Len()) > maxBytes {
+		return nil, tooLarge()
 	}
-	return data, nil
+	return data.Bytes(), nil
 }

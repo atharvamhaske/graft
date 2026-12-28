@@ -150,6 +150,18 @@ func (s snapshot) write(ctx context.Context, cursor sourceCursor, m *manifest, c
 		if len(chunk) > 0 && len(chunk)+len(raw) > snapshotChunk {
 			flush()
 		}
+		if len(raw) == 0 || m.Rows >= count {
+			readErr = errors.New("empty document or unexpected snapshot row")
+			break
+		}
+		if chunk == nil {
+			// Include the checksum trailer and avoid allocating 8 MiB for tiny collections.
+			capacity := max(snapshotChunk, len(raw))
+			if remaining := count - m.Rows; remaining <= int64(capacity/len(raw)) {
+				capacity = int(remaining) * len(raw)
+			}
+			chunk = make([]byte, 0, capacity+sha256.Size)
+		}
 		chunk = append(chunk, raw...)
 		m.Rows++
 	}

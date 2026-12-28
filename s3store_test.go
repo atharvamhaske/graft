@@ -17,6 +17,16 @@ func TestObjectStore(t *testing.T) {
 			t.Error("unsigned request")
 		}
 		switch r.URL.Path {
+		case "/snapshots/run/sized", "/snapshots/run/truncated", "/snapshots/run/corrupt":
+			w.Header().Set("Content-Length", "8")
+			if r.URL.Path == "/snapshots/run/corrupt" {
+				w.Header().Set("X-Amz-Checksum-Sha256", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+			}
+			if r.URL.Path == "/snapshots/run/truncated" {
+				w.Write(data[:3])
+				return
+			}
+			w.Write(data)
 		case "/snapshots/run/missing":
 			w.WriteHeader(http.StatusNotFound)
 			io.WriteString(w, "<Error><Code>NoSuchKey</Code></Error>")
@@ -64,6 +74,17 @@ func TestObjectStore(t *testing.T) {
 	}
 	if got, err := store.get(ctx, "run/existing", 7); err == nil || got != nil {
 		t.Fatal("accepted oversized object")
+	}
+	if got, err := store.get(ctx, "run/sized", 8); err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("sized object %q: %v", got, err)
+	}
+	for _, key := range []string{"run/truncated", "run/corrupt"} {
+		if got, err := store.get(ctx, key, 8); err == nil || got != nil {
+			t.Errorf("accepted %s", key)
+		}
+	}
+	if got, err := store.get(ctx, "run/sized", 7); err == nil || got != nil {
+		t.Fatal("accepted oversized Content-Length")
 	}
 	if _, err := store.get(ctx, "run/missing", 8); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing object: %v", err)

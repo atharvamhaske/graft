@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"os"
 	"testing"
@@ -108,5 +109,50 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	}
 	if err := snap.restore(ctx, name, []string{"qty:bigint"}); err == nil {
 		t.Fatal("missed changed destination values")
+	}
+}
+
+func TestSnapshotChunkBoundaries(t *testing.T) {
+	prefix := os.Getenv("GRAFT_TEST_S3_URI")
+	if prefix == "" {
+		t.Skip("set GRAFT_TEST_S3_URI for a disposable S3 prefix")
+	}
+	ctx := t.Context()
+	s, err := openSnapshot(ctx, prefix+"/"+bson.NewObjectID().Hex())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var docs []bson.Raw
+	for id, size := range []int{64, 5 << 20, 4 << 20, 9 << 20, 128} {
+		raw, err := bson.Marshal(bson.D{{Key: "_id", Value: id}, {Key: "payload", Value: make([]byte, size)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs = append(docs, raw)
+	}
+	i := 0
+	cur := sourceCursor{next: func(context.Context) (bson.Raw, error) {
+		if i == len(docs) {
+			return nil, nil
+		}
+		i++
+		return docs[i-1], nil
+	}}
+	m := manifest{Version: 1, Database: "graft_test", Collection: "boundaries"}
+	if err := s.write(ctx, cur, &m, int64(len(docs))); err != nil {
+		t.Fatal(err)
+	}
+	if m.Chunks != 4 {
+		t.Fatalf("wrote %d chunks, want 4", m.Chunks)
+	}
+	next := s.stream(m)
+	for i, want := range docs {
+		got, err := next(ctx)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("document %d differs: %v", i, err)
+		}
+	}
+	if got, err := next(ctx); err != nil || got != nil {
+		t.Fatalf("unexpected end of snapshot: %v", err)
 	}
 }
