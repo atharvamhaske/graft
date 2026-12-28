@@ -89,7 +89,7 @@ main:has(#proof[aria-pressed=true]) .grid .row code{color:#303340}
 {{range .Events}}{{if and .Diagnosis .Diff (not .Published)}}
 <div class="verdict" aria-label="What happened to the corrupted order">
 <section><small>Order {{.Diff.Order}} · quantity</small><strong class="fault">Blocked</strong><small>Source <b>{{.Diff.Source}}</b> · Staged <b>{{.Diff.Staged}}</b> · Never published</small></section>
-<section><small>{{if eq $.Backend "sprite"}}Sprite restore{{else}}Local volume restore{{end}}</small><strong>{{if $restored}}{{$restore}} ms{{else if eq $.State "failed"}}Stopped{{else}}Pending{{end}}</strong><small>{{if $restored}}Clean baseline restored{{else}}No completed restore{{end}}</small></section>
+<section><small>{{if or (eq $.Backend "sprite") (eq $.Backend "sprite-cli")}}Sprite restore{{else}}Local volume restore{{end}}</small><strong>{{if $restored}}{{$restore}} ms{{else if eq $.State "failed"}}Stopped{{else}}Pending{{end}}</strong><small>{{if $restored}}Clean baseline restored{{else}}No completed restore{{end}}</small></section>
 <section><small>Clean retry</small><strong {{if $rows}}class="verified"{{end}}>{{if $rows}}{{$rows}} / {{.Rows}} rows{{else if eq $.State "failed"}}Unverified{{else}}Pending{{end}}</strong><small>{{if $rows}}BSON hashes matched · Published{{else}}Awaiting verified row hashes{{end}}</small></section>
 </div>
 {{end}}{{end}}
@@ -118,8 +118,8 @@ main:has(#proof[aria-pressed=true]) .grid .row code{color:#303340}
 <output id="audit-result" aria-live="polite"></output>
 </section>
 {{end}}
-<h2>Zero-key proof</h2>
-<div class="count">{{.Matches}}</div><p>Credential-like variable names in the agent environment at startup. Values are never displayed. This check covers variable names only.</p>
+<h2>Credential checks</h2>
+{{if not .Matches}}<p>No agent environment scan was recorded for this run. The check below inspects the live dashboard process only.</p>{{else}}<div class="count">{{.Matches}}</div><p>Credential-like variable names in the agent environment at startup. Values are never displayed. This check covers variable names only.</p>{{end}}
 <button id="check">Check dashboard now</button><small role="status" id="env"></small>
 <details id="gateway" open><summary id="toggle-gateway">Sprite gateway ({{len .Calls}})</summary>
 {{range .Calls}}<div class="row"><b>{{.Provider}}</b><time>{{if .Status}}HTTP {{.Status}}{{else}}No response{{end}}</time><code>{{.Method}} {{.Path}}</code><small>Authorization {{if .Authorization}}present{{else}}absent{{end}} · Api-Key {{if .APIKey}}present{{else}}absent{{end}} · {{.Millis}} ms</small></div>{{else}}<p>No connector calls recorded for this run.</p>{{end}}

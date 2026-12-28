@@ -18,7 +18,7 @@ type report struct {
 	Backend   string           `json:"backend"`
 	Started   time.Time        `json:"started"`
 	State     string           `json:"state"`
-	Matches   int              `json:"credential_variable_matches"`
+	Matches   *int             `json:"credential_variable_matches"`
 	Events    []trial.Evidence `json:"events"`
 	Calls     []call           `json:"calls"`
 	Decision  string           `json:"recovery_source,omitempty"`
@@ -60,7 +60,8 @@ func (r *report) rehearse(ctx context.Context, run trial.Run) (err error) {
 	}
 	r.Started = time.Now().UTC()
 	r.State = "running"
-	r.Matches = matches(os.Environ())
+	count := matches(os.Environ())
+	r.Matches = &count
 	defer func() {
 		if err != nil {
 			r.State = "failed"
@@ -72,7 +73,7 @@ func (r *report) rehearse(ctx context.Context, run trial.Run) (err error) {
 	}
 	var g *gateway
 	if r.Backend == "sprite" {
-		if r.Matches != 0 {
+		if count != 0 {
 			return errors.New("credential-like variables detected, refusing rehearsal")
 		}
 		g, err = connectors(func(c call) error { r.Calls = append(r.Calls, c); return r.save() })

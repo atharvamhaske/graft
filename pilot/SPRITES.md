@@ -1,6 +1,6 @@
 # Rehearsing on Sprites 2
 
-Local recovery is tested. The Fly lifecycle and partner routes still require a live run. A Docker result is never submission evidence.
+[Run 87f475ebd41a](https://pilot-agent-bkt2q.sprites.app/?run=87f475ebd41a) used the Fly CLI to checkpoint, fork, inject a fault, restore and verify 1,000 rows on Sprites. The database ran inside the fork. The workstation drove the CLI and signed the audit. This run did not use the private controller, Box or Pinecone.
 
 Run workstation commands from the `pilot/` directory of the Graft checkout.
 
@@ -20,7 +20,7 @@ Pilot needs all three Free plan Sprite slots for the template, agent and tempora
 
 ## Prepare the template
 
-Set ORG to the authorized Sprites organization slug. Run `make linux` for Linux amd64. Verify the Sprite architecture before pushing binaries. Create the template with `fly sprites create -o "$ORG" pilot-template --skip-console`. On that Sprite, install PostgreSQL 16 and the Linux [FerretDB 1.24.0](https://github.com/FerretDB/FerretDB/releases/tag/v1.24.0) executable matching that architecture. Create `/opt/pilot` with the command below before installing FerretDB. Run the fixture as the unprivileged Sprite user. Put `initdb`, `pg_ctl` and `createdb` on the noninteractive PATH, and put FerretDB at `/opt/pilot/ferretdb`. Reserve ports 55432 and 57017 for Pilot. Keep this Sprite private, with no connector grants or automations.
+Set ORG to the authorized Sprites organization slug. Run `make linux` for Linux amd64. Verify the Sprite architecture before pushing binaries. Create the template with `fly sprites create -o "$ORG" pilot-template --skip-console`. On that Sprite, install PostgreSQL 18 and the Linux [FerretDB 1.24.0](https://github.com/FerretDB/FerretDB/releases/tag/v1.24.0) executable matching that architecture. Create `/opt/pilot` with the command below before installing FerretDB. Run the fixture as the unprivileged Sprite user. Put `initdb`, `pg_ctl` and `createdb` on the noninteractive PATH, and put FerretDB at `/opt/pilot/ferretdb`. Reserve ports 55432 and 57017 for Pilot. Keep this Sprite private, with no connector grants or automations.
 
 From the workstation, prepare the template directory. The default Sprite user needs passwordless sudo for directory setup and permissions on [root-owned uploads](https://docs.fly.io/sprites/sprites-2/troubleshooting).
 
@@ -32,7 +32,7 @@ After installing FerretDB, check the database tools and seed the template withou
 
 ```sh
 fly sprites exec -o "$ORG" -s pilot-template -- sh -ec 'command -v initdb && command -v pg_ctl && command -v createdb'
-fly sprites file push -o "$ORG" -s pilot-template bin/linux-amd64/graft bin/linux-amd64/worker bin/linux-amd64/fixture /opt/pilot/
+tar -czf - -C bin/linux-amd64 graft worker fixture | fly sprites exec -o "$ORG" -s pilot-template --no-port-forward --stdin -- tar -xzf - -C /opt/pilot
 fly sprites exec -o "$ORG" -s pilot-template -- sudo -n chmod 755 /opt/pilot/fixture /opt/pilot/ferretdb /opt/pilot/graft /opt/pilot/worker
 fly sprites exec -o "$ORG" -s pilot-template --no-port-forward -- /opt/pilot/fixture seed
 ```
