@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
@@ -19,16 +20,16 @@ var export embed.FS
 
 type dashboard struct {
 	contextName, namespace string
-	run                    func(context.Context, ...string) ([]byte, error)
+	run                    func(context.Context, []byte, ...string) ([]byte, error)
 }
 
 type migration struct {
-	Snapshot                                                                           *struct{ Action, Name string }
-	Started, Finished                                                                  string
-	Name, Database, Collection, Table, Phase, Message, Job, WorkerJob, Created, Reader string
-	Workers, WorkerPods, Partitions, BatchRows, Active, Succeeded, Failed              int
-	Online                                                                             bool
-	Mappings, Conditions                                                               []string
+	Snapshot                                                                                *struct{ Action, Name string }
+	Started, Finished                                                                       string
+	UID, Name, Database, Collection, Table, Phase, Message, Job, WorkerJob, Created, Reader string
+	Workers, WorkerPods, Partitions, BatchRows, Active, Succeeded, Failed                   int
+	Online                                                                                  bool
+	Mappings, Conditions                                                                    []string
 }
 
 type view struct {
@@ -46,8 +47,9 @@ func main() {
 		log.Fatal("provide a context, namespace and valid port")
 	}
 	addr := "127.0.0.1:" + strconv.Itoa(*port)
-	d := dashboard{contextName: *contextName, namespace: *namespace, run: func(ctx context.Context, args ...string) ([]byte, error) {
+	d := dashboard{contextName: *contextName, namespace: *namespace, run: func(ctx context.Context, input []byte, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, "kubectl", args...)
+		cmd.Stdin = bytes.NewReader(input)
 		cmd.WaitDelay = time.Second
 		return cmd.Output()
 	}}
@@ -56,26 +58,28 @@ func main() {
 	log.Fatal(server.ListenAndServe())
 }
 
-func (d dashboard) kubectl(ctx context.Context, args ...string) ([]byte, error) {
-	return d.run(ctx, append([]string{"--context", d.contextName, "--namespace", d.namespace}, args...)...)
+func (d dashboard) kubectl(ctx context.Context, input []byte, args ...string) ([]byte, error) {
+	return d.run(ctx, input, append([]string{"--context", d.contextName, "--namespace", d.namespace}, args...)...)
 }
 
 func (d dashboard) list(ctx context.Context, resource string, dest any) error {
-	raw, err := d.kubectl(ctx, "get", resource, "-o", "json")
+	raw, err := d.kubectl(ctx, nil, "get", resource, "-o", "json")
 	if err != nil {
 		return fmt.Errorf("kubectl get %s: %w", resource, err)
 	}
 	return json.Unmarshal(raw, dest)
 }
 
-func (d dashboard) load(ctx context.Context, v *view) error {
-	var list struct {
-		Items []struct {
-			Metadata struct{ Name, CreationTimestamp string }
-			Spec     migration
-			Status   struct{ Phase, Message, JobName, WorkerJobName string }
-		}
+type migrationList struct {
+	Items []struct {
+		Metadata struct{ UID, Name, CreationTimestamp, DeletionTimestamp string }
+		Spec     migration
+		Status   struct{ Phase, Message, JobName, WorkerJobName string }
 	}
+}
+
+func (d dashboard) load(ctx context.Context, v *view) error {
+	var list migrationList
 	if err := d.list(ctx, "graftmigrations", &list); err != nil {
 		return err
 	}
@@ -86,7 +90,7 @@ func (d dashboard) load(ctx context.Context, v *view) error {
 			m.Mappings = []string{}
 		}
 		m.Conditions = []string{}
-		m.Name, m.Created = item.Metadata.Name, item.Metadata.CreationTimestamp
+		m.UID, m.Name, m.Created = item.Metadata.UID, item.Metadata.Name, item.Metadata.CreationTimestamp
 		m.Job, m.WorkerJob = item.Status.JobName, item.Status.WorkerJobName
 		m.Phase, m.Message = item.Status.Phase, item.Status.Message
 		m.Workers, m.WorkerPods, m.Partitions = max(1, m.Workers), max(1, m.WorkerPods), max(1, m.Partitions)
@@ -170,12 +174,18 @@ func (d dashboard) load(ctx context.Context, v *view) error {
 
 func (d dashboard) handler(addr string) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /launch", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Origin") != "http://"+addr {
-			http.Error(w, "Same-origin request required", http.StatusForbidden)
-			return
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	post := func(path string, handler http.HandlerFunc) {
+		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Origin") != "http://"+addr {
+				http.Error(w, "Same-origin request required", http.StatusForbidden)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, 1024)
+			handler(w, r)
+		})
+	}
+	post("/restore", d.restore)
+	post("/launch", func(w http.ResponseWriter, r *http.Request) {
 		if r.ParseForm() != nil || len(r.PostForm["sample"]) != 1 {
 			http.Error(w, "Expected one sample", 400)
 			return
@@ -190,7 +200,7 @@ func (d dashboard) handler(addr string) http.Handler {
 			http.Error(w, "Unknown sample", 400)
 			return
 		}
-		if _, err := d.kubectl(r.Context(), "apply", "-f", file); err != nil {
+		if _, err := d.kubectl(r.Context(), nil, "apply", "-f", file); err != nil {
 			log.Printf("kubectl apply %s: %v", file, err)
 			http.Error(w, "Could not apply sample. Check kubectl access and run the dashboard from the repository root.", http.StatusBadGateway)
 			return

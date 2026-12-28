@@ -13,13 +13,13 @@ import (
 
 func TestStatus(t *testing.T) {
 	d := dashboard{contextName: "kind-graft-dev", namespace: "default"}
-	d.run = func(ctx context.Context, args ...string) ([]byte, error) {
+	d.run = func(ctx context.Context, _ []byte, args ...string) ([]byte, error) {
 		if _, ok := ctx.Deadline(); !ok {
 			t.Error("missing timeout")
 		}
 		switch strings.Join(args, " ") {
 		case "--context kind-graft-dev --namespace default get graftmigrations -o json":
-			return []byte(`{"items":[{"metadata":{"name":"todos","creationTimestamp":"2026-01-01T10:00:00Z"},"spec":{"table":"eval_todos","workers":4,"reader":"postgres"},"status":{"phase":"Succeeded","message":"<bad>","jobName":"main","workerJobName":"workers"}},{"metadata":{"name":"backup"},"spec":{"snapshot":{"action":"stage","name":"jan"}},"status":{"phase":"Running","jobName":"backup"}}]}`), nil
+			return []byte(`{"items":[{"metadata":{"name":"todos","creationTimestamp":"2026-01-01T10:00:00Z"},"spec":{"table":"eval_todos","workers":4,"reader":"postgres"},"status":{"phase":"Succeeded","message":"<bad>","jobName":"main","workerJobName":"workers"}},{"metadata":{"name":"backup","uid":"ab12-3456"},"spec":{"snapshot":{"action":"stage","name":"jan"}},"status":{"phase":"Running","jobName":"backup"}}]}`), nil
 		case "--context kind-graft-dev --namespace default get jobs -o json":
 			return []byte(`{"items":[{"metadata":{"name":"main"},"status":{"succeeded":1,"startTime":"2026-01-01T10:00:02Z","completionTime":"2026-01-01T10:10:00Z"}},{"metadata":{"name":"workers"},"status":{"succeeded":2,"startTime":"2026-01-01T10:00:01Z","completionTime":"2026-01-01T10:09:00Z"}},{"metadata":{"name":"other"},"status":{"succeeded":9}}]}`), nil
 		default:
@@ -39,7 +39,7 @@ func TestStatus(t *testing.T) {
 		t.Fatal(m)
 	}
 	backup := v.Migrations[1]
-	if backup.Snapshot == nil || backup.Snapshot.Action != "stage" || backup.Snapshot.Name != "jan" || backup.Finished != "" {
+	if backup.UID != "ab12-3456" || backup.Snapshot == nil || backup.Snapshot.Action != "stage" || backup.Snapshot.Name != "jan" || backup.Finished != "" {
 		t.Fatal(backup)
 	}
 }
@@ -56,7 +56,7 @@ func overview(t *testing.T, d dashboard) view {
 }
 
 func TestOverviewFailure(t *testing.T) {
-	d := dashboard{run: func(context.Context, ...string) ([]byte, error) { return nil, errors.New("sensitive token") }}
+	d := dashboard{run: func(context.Context, []byte, ...string) ([]byte, error) { return nil, errors.New("sensitive token") }}
 	v := overview(t, d)
 	if v.Error == "" || strings.Contains(v.Error, "sensitive") || len(v.Migrations) > 0 {
 		t.Fatal(v)
@@ -77,7 +77,7 @@ func TestLaunch(t *testing.T) {
 		{host, "", "orders", "", 403},
 	} {
 		called := false
-		d := dashboard{contextName: "lab", namespace: "demo", run: func(ctx context.Context, args ...string) ([]byte, error) {
+		d := dashboard{contextName: "lab", namespace: "demo", run: func(ctx context.Context, _ []byte, args ...string) ([]byte, error) {
 			called = true
 			if got := strings.Join(args, " "); got != "--context lab --namespace demo apply -f "+tc.file {
 				t.Errorf("unexpected launch %s", got)
