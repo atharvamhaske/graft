@@ -25,6 +25,15 @@ Local events carry `backend: local-docker`. They demonstrate filesystem recovery
 
 ## Inspect a run
 
-Run `bin/pilot serve` in the same directory and open [localhost:8080](http://127.0.0.1:8080). The read-only page refreshes during a rehearsal. Reports are saved in `.pilot/` with one JSON file per run. The dashboard exposes only the latest report and the count of credential-like environment names.
+Run `bin/pilot serve` from the same directory and open [the dashboard](http://127.0.0.1:8080). Follow the latest run or select a saved report from `.pilot/`. Expand phases, pause updates, copy the verified digest, download the selected JSON or check the dashboard process for credential-like variable names. The check never displays values.
+
+To start a real Docker rehearsal from the dashboard, pull the two images above and run the following.
+
+```sh
+make build
+PILOT_LOCAL_RUNS=1 bin/pilot serve
+```
+
+Open [127.0.0.1:8080](http://127.0.0.1:8080) and choose `Run local rehearsal`. Only one dashboard job can run at a time. Public mode disables the launch endpoint even when local runs are enabled. The dashboard cannot start or restore Sprites.
 
 [Sprite deployment and demo](SPRITES.md) covers the private controller, connector grants and what still needs a live test.

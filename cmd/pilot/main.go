@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-
 	"errors"
 	"fmt"
 	"os"
@@ -32,6 +31,10 @@ func execute(ctx context.Context) (err error) {
 	if mode == "serve" {
 		return serve(ctx)
 	}
+	return launch(ctx, mode)
+}
+
+func launch(ctx context.Context, mode string) (err error) {
 	runID := strings.ToLower(rand.Text()[:16])
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
