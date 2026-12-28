@@ -55,6 +55,10 @@ func main() {
 func (c *controller) close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.destroyForkLocked()
+}
+
+func (c *controller) destroyForkLocked() {
 	if !c.forked {
 		return
 	}
@@ -68,6 +72,25 @@ func (c *controller) close() {
 }
 func (c *controller) fly(ctx context.Context, args ...string) ([]byte, error) {
 	return c.command(ctx, append([]string{"sprites", "-o", c.org}, args...)...)
+}
+
+func (c *controller) limitFork(ctx context.Context) error {
+	const cents = 50
+	data, err := c.fly(ctx, "spend-limit", "set", c.name, fmt.Sprintf("%d.%02d", cents/100, cents%100), "--json")
+	if err != nil {
+		return fmt.Errorf("set fork spend limit: %w", err)
+	}
+	var receipt struct {
+		Sprite string
+		Limit  struct {
+			Amount  int   `json:"amount_cents"`
+			Reached *bool `json:"reached"`
+		} `json:"spend_limit"`
+	}
+	if json.Unmarshal(data, &receipt) != nil || receipt.Sprite != c.name || receipt.Limit.Amount != cents || receipt.Limit.Reached == nil || *receipt.Limit.Reached {
+		return errors.New("missing or unusable fork spend limit")
+	}
+	return nil
 }
 
 func (c *controller) snapshot(ctx context.Context, name string) (string, error) {
@@ -97,6 +120,9 @@ func (c *controller) phase(ctx context.Context, step string) (trial.Evidence, er
 		if _, err = c.fly(ctx, "fork", template, "--checkpoint", c.checkpoint, "--name", c.name); err == nil {
 			c.forked = true
 			log.Printf("created disposable fork %s", c.name)
+			if err = c.limitFork(ctx); err != nil {
+				return e, err
+			}
 			// Restore only a checkpoint created on this fork.
 			c.checkpoint, err = c.snapshot(ctx, c.name)
 		}
@@ -148,6 +174,7 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Print(fmt.Errorf("%s: %w", steps[c.next], err))
 		c.next = len(steps)
+		c.destroyForkLocked()
 		http.Error(w, "controller phase failed", 502)
 		return
 	}

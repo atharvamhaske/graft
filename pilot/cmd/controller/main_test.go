@@ -15,6 +15,8 @@ func TestForkOnlyRestore(t *testing.T) {
 		switch {
 		case strings.Contains(call, "create -s pilot-template"):
 			return []byte(`{"sprite":"pilot-template","checkpoint":"v12"}`), nil
+		case strings.HasSuffix(call, "spend-limit set pilot-run-test 0.50 --json"):
+			return []byte(`{"sprite":"pilot-run-test","spend_limit":{"amount_cents":50,"reached":false}}`), nil
 		case strings.Contains(call, "create -s pilot-run-test"):
 			return []byte(`{"sprite":"pilot-run-test","checkpoint":"v1"}`), nil
 		case strings.Contains(call, "restore -s pilot-run-test"):
@@ -39,7 +41,7 @@ func TestForkOnlyRestore(t *testing.T) {
 			t.Fatalf("%s returned %d", step, w.Code)
 		}
 	}
-	if len(calls) != 5 || !strings.HasSuffix(calls[4], "restore -s pilot-run-test --yes --json v1") || !strings.Contains(calls[1], "fork pilot-template --checkpoint v12") {
+	if len(calls) != 6 || !strings.Contains(calls[2], "spend-limit set") || !strings.HasSuffix(calls[5], "restore -s pilot-run-test --yes --json v1") || !strings.Contains(calls[1], "fork pilot-template --checkpoint v12") {
 		t.Fatal(calls)
 	}
 }
@@ -47,6 +49,9 @@ func TestForkOnlyRestore(t *testing.T) {
 func TestUnexpectedRestoreReceiptStopsRetry(t *testing.T) {
 	for _, receipt := range []string{"", `{"sprite":"pilot-template","checkpoint":"v1"}`, `{"sprite":"pilot-run-test","checkpoint":"v2"}`} {
 		c := controller{next: 3, forked: true, name: "pilot-run-test", checkpoint: "v1", runID: "run", command: func(_ context.Context, args ...string) ([]byte, error) {
+			if strings.HasSuffix(strings.Join(args, " "), "destroy pilot-run-test --yes") {
+				return nil, nil
+			}
 			if !strings.Contains(strings.Join(args, " "), "restore -s pilot-run-test") {
 				t.Fatal("unexpected command", args)
 			}
@@ -63,6 +68,32 @@ func TestUnexpectedRestoreReceiptStopsRetry(t *testing.T) {
 			if w.Code != step.status {
 				t.Fatalf("receipt %q, %s returned %d", receipt, step.path, w.Code)
 			}
+		}
+	}
+}
+
+func TestUncappedForkIsDestroyedBeforeWork(t *testing.T) {
+	for _, receipt := range []string{
+		"",
+		`{"sprite":"other","spend_limit":{"amount_cents":50,"reached":false}}`,
+		`{"sprite":"pilot-run-test","spend_limit":{"amount_cents":500,"reached":false}}`,
+		`{"sprite":"pilot-run-test","spend_limit":{"amount_cents":50,"reached":true}}`,
+		`{"sprite":"pilot-run-test","spend_limit":{"amount_cents":50}}`,
+	} {
+		var commands []string
+		c := controller{name: "pilot-run-test", org: "test", checkpoint: "v1", next: 1, command: func(_ context.Context, args ...string) ([]byte, error) {
+			commands = append(commands, args[3])
+			if args[3] == "spend-limit" {
+				return []byte(receipt), nil
+			}
+			return nil, nil
+		}}
+		req := httptest.NewRequest("POST", "/fork", nil)
+		req.Header.Set("X-Pilot-Run", "test")
+		w := httptest.NewRecorder()
+		c.ServeHTTP(w, req)
+		if w.Code != 502 || c.forked || strings.Join(commands, ",") != "fork,spend-limit,destroy" {
+			t.Fatal(receipt, w.Code, commands)
 		}
 	}
 }
