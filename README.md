@@ -3,7 +3,7 @@
   <img src="assets/brand/horizontal.svg" width="180" alt="Graft">
 </picture>
 
-[Quickstart](docs/lab.md) · [Migration guide](docs/migrations.md) · [Dashboard routes](#dashboard-routes) · [Kubernetes](operator/README.md) · [Benchmarks](#performance)
+[Quickstart](docs/lab.md) · [Documentation](docs/README.md) · [Dashboard routes](#dashboard-routes) · [Kubernetes](operator/README.md) · [Benchmarks](#performance)
 
 Graft copies one FerretDB collection into a new PostgreSQL table. It keeps the original BSON and a JSON copy. You choose which fields get SQL columns. Direct copies and S3 restores check every row before the table appears.
 
@@ -76,11 +76,6 @@ Sequential verification does each step in order. Pipelining lets Graft prepare t
 
 ## Documentation
 
-| I want to… | Guides |
-|---|---|
-| Try Graft | [Tilt lab](docs/lab.md) · [Sample data](operator/README.md#jsonplaceholder-evaluation) · [Single Job on kind](deploy/README.md) |
-| Deploy it | [On-premises, GKE and EKS](docs/deployment.md) · [Operator](operator/README.md) · <a name="s3-snapshots"></a>[S3 setup](operator/README.md#s3-snapshots) |
-| Understand recovery | [Architecture](docs/HLD.md) · [WAL and ACID](docs/HLD.md#wal-and-source-changes) · [Lost commit acknowledgement](operator/README.md#lost-acknowledgement-after-commit) |
-| Test at scale | [Wire diagnostics](docs/migrations.md#wire-diagnostics) · [Benchmarks](docs/benchmarks.md) · [Million-row recovery drill](docs/benchmarks.md#one-million-orders-on-kind) |
+[Browse all guides](docs/README.md) · [Deploy on premises, GKE or EKS](docs/deployment.md) · [Recover a migration](docs/README.md#recover-a-migration) · [WAL and ACID](docs/HLD.md#wal-and-source-changes) · [Tests and benchmarks](docs/benchmarks.md)
 
 [Brand kit](assets/brand)
