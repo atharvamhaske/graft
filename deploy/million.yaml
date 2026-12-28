@@ -1,0 +1,15 @@
+apiVersion: graft.atharvamhaske.dev/v1alpha1
+kind: GraftMigration
+metadata:
+  name: million
+spec:
+  database: shop
+  collection: partorders
+  table: partitioned_orders
+  mappings: ["_id:bigint", "customer:text", "qty:bigint", "paid:boolean"]
+  workers: 24
+  workerPods: 3
+  partitions: 64
+  reader: postgres
+  online: true
+  batchRows: 1000

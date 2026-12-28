@@ -127,3 +127,40 @@ Run `go test -run '^$' -bench '^BenchmarkDocumentRow' -benchmem -count=3`. Each 
 |---|---:|---:|---:|---:|---:|
 | Sequential | 1,160 | 862,000 | 910.12 | 3,114 | 29 |
 | Parallel (10 logical CPUs) | 804.6 | 1,243,000 | 1,312.49 | 3,115 | 29 |
+
+## One million orders on kind
+
+In a fresh [Tilt lab](lab.md), use the lab kubeconfig and keep source writes paused. Run from the repository root. The seeder checks existing rows before adding missing batches. It refuses a different fixture.
+
+```sh
+(
+  set -eu
+  test "$(kubectl config current-context)" = kind-graft-dev
+  uri=$(kubectl get secret graft-connections -o go-template='{{.data.FERRETDB_URI | base64decode}}')
+  FERRETDB_URI=$(printf '%s' "$uri" | sed 's/ferretdb:27017/127.0.0.1:27018/') \
+    go run ./deploy/seed -bulk-orders 1000000
+  kubectl create -f deploy/million.yaml
+  kubectl wait --for=jsonpath='{.status.phase}'=Succeeded graftmigration/million --timeout=10m
+  sed 's/name: million/name: recovery-million/;s/partitioned_orders/recovered_orders/' deploy/million.yaml | kubectl create -f -
+)
+```
+
+The second migration uses the same 24 ranges, three worker pods and 64 destination partitions. To test recovery, interrupt one worker during copying and the coordinator after staging. Select only pods belonging to the second migration's Jobs. In the lab, use `kubectl delete pod POD_NAME --grace-period=1` for each interruption. Check progress in the target with `kubectl exec -it deploy/graft-target -- psql -U postgres`.
+
+```sql
+select sum(copied), count(*) filter (where done) as finished_ranges,
+       to_regclass('public.recovered_orders') as published
+from graft_ranges where target='recovered_orders';
+```
+
+Wait for `recovery-million` to succeed. Compare both tables in the same SQL session.
+
+```sql
+select count(*) as compared,
+ count(*) filter (where a.id is null or b.id is null or
+ (a.raw_bson,a.document::text,a._id,a.customer,a.qty,a.paid) is distinct from
+ (b.raw_bson,b.document::text,b._id,b.customer,b.qty,b.paid)) as mismatches
+from partitioned_orders a full join recovered_orders b using (id);
+```
+
+In one local trial, we interrupted a worker after observing 46,000 committed rows and the coordinator after all 24 ranges finished. The table stayed hidden until verification. Kubernetes recorded one failed attempt for each Job. The coordinator Job finished in 73 seconds including retry time. All 1,000,000 rows matched, with 56 MB of raw BSON. This tests pod replacement on one node. It does not cover losing the node or its storage.
