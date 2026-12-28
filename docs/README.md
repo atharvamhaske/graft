@@ -42,6 +42,8 @@ Already have both databases? [Run the Go CLI](migrations.md#run-the-cli) without
 
 ## Measure and scale
 
+[Follow the three Go sessions](lab.md#learn-with-the-three-go-sessions) from oplog replay to worker recovery.
+
 Start with the [sequential and concurrent benchmarks](benchmarks.md#sequential-vs-concurrent-on-apple-m5). Compare [workers in one process](migrations.md#parallel-copy) with [workers across pods](migrations.md#distributed-copy). Use [wire diagnostics](migrations.md#wire-diagnostics) to measure source reads.
 
 - [Test with public data](benchmarks.md#geonames-open-data)

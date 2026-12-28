@@ -19,6 +19,8 @@ The DocumentRow benchmark measures BSON conversion only. For database tests, use
 
 Set the first two variables for mapped copy, rollback and restart tests. The oversized-ID rollback test needs a SQLite-backed FerretDB source.
 
+For `TestDistributedResume`, connect directly to PostgreSQL. This test deliberately disconnects a worker during COPY. In a kind run, `kubectl port-forward` dropped the whole tunnel after the reset. We also saw a busy target on a forwarded connection. The test passed 15 times inside the cluster and 10 times with the race detector against direct Docker endpoints.
+
 ### SQL export check
 
 With the two database test URLs set and `psql` installed, run `go test -count=1 -v -run '^TestSQLExport' .`. The round trip compares binary IDs, raw BSON, canonical JSON and mapped values against a direct copy. It also tests a missing row, asynchronous commits and an existing destination table.
