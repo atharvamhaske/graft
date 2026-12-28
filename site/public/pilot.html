@@ -13,7 +13,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/graft.svg">
   <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=pilot-run">
+  <link rel="stylesheet" href="/styles.css?v=pilot-valley">
 </head>
 <body class="bg-white font-sans text-ink antialiased selection:bg-indigo-100">
   <div class="page">
@@ -21,9 +21,9 @@
       <a href="/" aria-label="Graft home"><img src="/logo.svg" width="97" height="30" alt="Graft"></a>
       <nav aria-label="Main" class="flex items-center gap-4 text-sm font-medium max-[480px]:gap-2 md:gap-6">
         <a class="font-medium text-accent max-[480px]:text-xs" href="/pilot" aria-current="page">Pilot</a>
-        <a class="hidden text-muted hover:text-accent md:block" href="/#how">How it works</a>
+        <a class="hidden text-muted hover:text-accent md:block" href="#run">Replay</a>
         <a class="text-muted hover:text-accent max-[480px]:text-xs max-[540px]:hidden" href="/benchmarks">Benchmarks</a>
-        <a class="text-muted hover:text-accent max-[640px]:hidden" href="/#faq">FAQ</a>
+        <a class="text-muted hover:text-accent max-[640px]:hidden" href="#audit">Audit</a>
         <a href="https://github.com/atharvamhaske/graft" aria-label="Star on GitHub" class="repo">
           <span aria-hidden="true" class="repo-icon">
             <img src="/github.svg" alt="" width="20" height="20">
@@ -36,58 +36,65 @@
     </header>
 
     <main>
-      <section class="hero relative isolate text-center">
-        <div class="relative pb-24 pt-12 sm:pb-32 sm:pt-20">
-          <canvas id="field" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 h-full w-full text-accent"></canvas>
-          <p class="mb-5 text-sm font-medium text-accent">Graft Pilot &nbsp; / &nbsp; Fly Sprites</p>
-          <h1 class="migration-title text-balance font-semibold">Would your migration<br><span class="text-accent">catch one<br class="sm:hidden"> wrong row?</span></h1>
-          <p class="mx-auto mt-5 max-w-[590px] text-balance text-base leading-relaxed text-muted sm:text-lg">We changed one order during a FerretDB copy. Graft blocked the table, then verified all 1,000 rows after a Sprite restore.</p>
-          <div class="mt-7 flex flex-wrap justify-center gap-3">
-            <a class="action primary group" href="#run">Inspect the run <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14m-6-6 6 6 6-6"/></svg></a>
-            <a class="action bg-white shadow-lift hover:bg-zinc-50" href="#local"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 5 5 5-5 5m7 0h7"/></svg>Run locally</a>
-          </div>
+      <section class="relative isolate overflow-hidden rounded-b-2xl [container-type:inline-size] pb-[164px] pt-12 text-center sm:pb-[208px] sm:pt-16" aria-labelledby="headline">
+        <canvas class="absolute inset-x-0 bottom-0 -z-10 h-[268px] w-full [image-rendering:pixelated] sm:h-[388px]" id="valley" aria-hidden="true"></canvas>
+        <svg id="train" aria-hidden="true" class="motion-safe:transition-transform motion-safe:duration-700 motion-safe:ease-snap absolute bottom-[78px] left-1/2 -z-10 h-6 w-28 -translate-x-1/2 sm:h-8 sm:w-40" viewBox="0 0 80 16" shape-rendering="crispEdges">
+          <defs><g id="car"><path fill="#20234c" d="M0 3h21v10H0zM3 13h4v2H3zm12 0h4v2h-4z"/><path fill="#f6f7ff" d="M1 4h19v7H1z"/><path fill="#4753d8" d="M1 9h19v2H1z"/><path fill="#343781" d="M3 5h4v3H3zm6 0h4v3H9zm6 0h3v3h-3z"/></g></defs>
+          <path stroke="#20234c" stroke-width="2" d="M2 12h73"/><use href="#car"/><use href="#car" x="22"/><use href="#car" x="44"/>
+          <path fill="#20234c" d="M66 1h8v6h4V5h-1V3h3v10h-5v2h-4v-2h-5z"/><path fill="white" d="M68 3h4v4h-4z"/><path fill="#646cff" d="M67 9h12v2H67z"/>
+        </svg>
+        <p class="inline-flex items-center gap-2 font-mono text-xs font-medium uppercase tracking-widest text-accent">
+          <svg width="19" height="19" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M1 4h6v3h6V4h6v9h-3v3H4v-3H1zm5 5v3h2V9zm6 0v3h2V9z" fill-rule="evenodd"/></svg>
+          Graft Pilot <span class="text-indigo-300">/</span> Fly Sprites
+        </p>
+        <h1 id="headline" class="mt-5 text-[clamp(2.3rem,10.7vw,5.5rem)] font-semibold leading-[1.01] tracking-[-.055em]">One bad row.<br><span class="text-accent">One clean retry.</span></h1>
+        <p class="mx-auto mt-5 max-w-[570px] text-balance px-3 text-base leading-relaxed text-muted sm:text-lg">Graft Pilot caught a bad order on the way from FerretDB to PostgreSQL. After a Sprite restore, all 1,000 rows matched.</p>
+        <div class="mt-7 flex justify-center gap-2 sm:gap-3">
+          <button type="button" class="action primary" id="play"><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M5 4l11 6-11 6z"/></svg>Replay run</button>
+          <a class="action bg-white shadow-lift hover:bg-zinc-50" href="#local"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 5 5 5-5 5m7 0h7"/></svg>Run locally</a>
         </div>
       </section>
-      <section id="run" class="relative mx-auto -mt-14 max-w-5xl overflow-hidden rounded-2xl border border-black/10 bg-white shadow-panel sm:-mt-20">
+      <section id="run" class="relative mx-auto -mt-9 max-w-[94%] scroll-mt-[130px] sm:max-w-[91%] overflow-hidden rounded-2xl border border-black/10 bg-white shadow-panel sm:-mt-12">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4 text-sm sm:px-8">
-          <h2 class="font-semibold">Recorded rehearsal</h2>
-          <a href="/evidence/87f475ebd41a.json" class="font-mono text-xs text-muted hover:text-accent">87f475ebd41a ↗</a>
+          <h2 class="font-semibold">Recorded run</h2>
+          <button id="transport" class="flex h-9 items-center gap-2 rounded-lg border bg-white px-3 text-sm font-medium shadow-lift transition-transform hover:text-accent motion-safe:active:scale-95" type="button"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" fill="currentColor"><path d="M2 1v10l9-5z"/></svg><span>Replay</span></button>
+          <a href="/evidence/87f475ebd41a.json" class="hidden font-mono text-xs text-muted hover:text-accent sm:block">87f475ebd41a ↗</a>
         </div>
         <div class="grid md:grid-cols-[2fr_3fr]">
-          <div id="phases" class="grid content-start gap-2 border-b border-line bg-zinc-50 p-3 md:border-b-0 md:border-r md:p-5">
-            <button type="button" data-step="0" aria-controls="event-0" aria-pressed="false" class="flex items-center gap-3 rounded-lg border border-transparent px-3 py-3 text-sm font-medium text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">01</span>Checkpoint<span class="ml-auto font-mono text-xs">2.776 s</span></button>
-            <button type="button" data-step="1" aria-controls="event-1" aria-pressed="false" class="flex items-center gap-3 rounded-lg border border-transparent px-3 py-3 text-sm font-medium text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">02</span>Fork<span class="ml-auto font-mono text-xs">10.226 s</span></button>
-            <button type="button" data-step="2" aria-controls="event-2" aria-pressed="true" class="flex items-center gap-3 rounded-lg border border-transparent px-3 py-3 text-sm font-medium text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">03</span>Fault<span class="ml-auto font-mono text-xs">1.984 s</span></button>
-            <button type="button" data-step="3" aria-controls="event-3" aria-pressed="false" class="flex items-center gap-3 rounded-lg border border-transparent px-3 py-3 text-sm font-medium text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">04</span>Restore<span class="ml-auto font-mono text-xs">4.061 s</span></button>
-            <button type="button" data-step="4" aria-controls="event-4" aria-pressed="false" class="flex items-center gap-3 rounded-lg border border-transparent px-3 py-3 text-sm font-medium text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">05</span>Verify<span class="ml-auto font-mono text-xs">1.065 s</span></button>
+          <div id="phases" class="grid grid-cols-5 content-start gap-1 border-b md:grid-cols-1 md:gap-2 border-line bg-zinc-50 p-3 md:border-b-0 md:border-r md:p-5">
+            <button type="button" data-step="0" aria-controls="event-0" aria-pressed="false" class="flex items-center justify-center gap-3 rounded-lg border border-transparent py-3 text-sm font-medium md:justify-start md:px-3 text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">01</span><span class="max-md:sr-only">Checkpoint</span><span class="ml-auto hidden font-mono text-xs md:block">2.776 s</span></button>
+            <button type="button" data-step="1" aria-controls="event-1" aria-pressed="false" class="flex items-center justify-center gap-3 rounded-lg border border-transparent py-3 text-sm font-medium md:justify-start md:px-3 text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">02</span><span class="max-md:sr-only">Fork</span><span class="ml-auto hidden font-mono text-xs md:block">10.226 s</span></button>
+            <button type="button" data-step="2" aria-controls="event-2" aria-pressed="true" class="flex items-center justify-center gap-3 rounded-lg border border-transparent py-3 text-sm font-medium md:justify-start md:px-3 text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">03</span><span class="max-md:sr-only">Fault</span><span class="ml-auto hidden font-mono text-xs md:block">1.984 s</span></button>
+            <button type="button" data-step="3" aria-controls="event-3" aria-pressed="false" class="flex items-center justify-center gap-3 rounded-lg border border-transparent py-3 text-sm font-medium md:justify-start md:px-3 text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">04</span><span class="max-md:sr-only">Restore</span><span class="ml-auto hidden font-mono text-xs md:block">4.061 s</span></button>
+            <button type="button" data-step="4" aria-controls="event-4" aria-pressed="false" class="flex items-center justify-center gap-3 rounded-lg border border-transparent py-3 text-sm font-medium md:justify-start md:px-3 text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">05</span><span class="max-md:sr-only">Verify</span><span class="ml-auto hidden font-mono text-xs md:block">1.065 s</span></button>
           </div>
-          <div class="flex flex-col justify-center p-5 sm:p-9" aria-live="polite">
+          <div class="min-w-0 flex flex-col justify-start md:justify-center p-5 sm:p-9" aria-live="polite">
             <div id="event-0" hidden>
-              <p class="font-mono text-xs text-accent">01 / 05 &nbsp; Checkpoint</p>
+              <p class="font-mono text-xs text-accent">01 / 05 &nbsp; Checkpoint<span class="float-right text-muted md:hidden">2.776 s</span></p>
               <h3 class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Save the starting point</h3>
               <p class="my-4 leading-relaxed text-muted">Pilot seeded 1,000 orders and stopped both databases. Fly saved the filesystem as checkpoint v1 on the template.</p>
               <code class="block break-all rounded-lg border border-line bg-canvas p-3 text-[13px] text-ink">pilot-template / v1</code>
             </div>
             <div id="event-1" hidden>
-              <p class="font-mono text-xs text-accent">02 / 05 &nbsp; Fork</p>
+              <p class="font-mono text-xs text-accent">02 / 05 &nbsp; Fork<span class="float-right text-muted md:hidden">10.226 s</span></p>
               <h3 class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Isolate the test</h3>
               <p class="my-4 leading-relaxed text-muted">Fly created a disposable copy from the template. We took a second checkpoint on the fork so the retry could return to its own clean state.</p>
               <code class="block break-all rounded-lg border border-line bg-canvas p-3 text-[13px] text-ink">pilot-run-87f475ebd41a / v1</code>
             </div>
             <div id="event-2" >
-              <p class="font-mono text-xs text-accent">03 / 05 &nbsp; Fault</p>
-              <h3 class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Order 42 changed in staging</h3>
-              <p class="my-4 leading-relaxed text-muted">A PostgreSQL trigger changed the quantity from 3 to 4. Graft compared it with the source and refused to publish the table.</p>
+              <p class="font-mono text-xs text-accent">03 / 05 &nbsp; Fault<span class="float-right text-muted md:hidden">1.984 s</span></p>
+              <h3 class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Order 42 changed</h3>
+              <p class="my-4 leading-relaxed text-muted">A PostgreSQL trigger changed the quantity from 3 to 4. Graft caught the mismatch with FerretDB and blocked publication.</p>
               <code class="block break-all rounded-lg border border-line bg-canvas p-3 text-[13px] text-red-700">column "qty" mismatch for ID 102a000000</code>
             </div>
             <div id="event-3" hidden>
-              <p class="font-mono text-xs text-accent">04 / 05 &nbsp; Restore</p>
+              <p class="font-mono text-xs text-accent">04 / 05 &nbsp; Restore<span class="float-right text-muted md:hidden">4.061 s</span></p>
               <h3 class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Return to the clean fork</h3>
               <p class="my-4 leading-relaxed text-muted">Fly restored the fork’s checkpoint. The fault marker was gone, so Pilot could start both databases and retry without the trigger.</p>
               <code class="block break-all rounded-lg border border-line bg-canvas p-3 text-[13px] text-ink">pilot-run-87f475ebd41a / v1</code>
             </div>
             <div id="event-4" hidden>
-              <p class="font-mono text-xs text-accent">05 / 05 &nbsp; Verify</p>
+              <p class="font-mono text-xs text-accent">05 / 05 &nbsp; Verify<span class="float-right text-muted md:hidden">1.065 s</span></p>
               <h3 class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">1,000 of 1,000 rows matched</h3>
               <p class="my-4 leading-relaxed text-muted">Pilot checked the mapped values and compared each original BSON document with its PostgreSQL copy. This is the SHA-256 digest of the ordered row hashes.</p>
               <code class="block break-all rounded-lg border border-line bg-canvas p-3 text-[13px] text-ink">fd2ee423c9e9bdabb85e5ed64828f1d76be3cd45176cb1b91ae974ad7e6f2f08</code>
@@ -95,8 +102,8 @@
           </div>
         </div>
       </section>
-      <p class="mx-auto mt-6 max-w-2xl text-balance text-center text-sm leading-relaxed text-muted">One Fly CLI run on December 28, 2026. Times include CLI calls for snapshots and restore, and worker time for each copy. The Sprites have been removed.</p>
-      <section class="mx-auto my-16 grid max-w-5xl gap-10 border-t border-line pt-12 md:my-24 md:grid-cols-2 md:gap-16">
+      <p class="mx-auto mt-6 max-w-2xl text-balance text-center text-sm leading-relaxed text-muted"><a class="text-accent hover:underline" href="/evidence/87f475ebd41a.json">View run JSON ↗</a> &nbsp; Recorded on December 28, 2026. Playback is condensed. Timings show the original Fly CLI and worker durations.</p>
+      <section id="audit" class="mx-auto my-16 grid max-w-5xl gap-10 border-t border-line pt-12 md:my-24 md:grid-cols-2 md:gap-16">
         <div>
           <h2 class="text-3xl font-semibold tracking-tight">Check the evidence</h2>
           <p class="mt-4 leading-relaxed text-muted">Download the signed audit with all 1,000 row hashes, the quantity mismatch and the recovery timeline. Verify the ZIP in your browser or <a class="text-accent hover:underline" href="https://github.com/atharvamhaske/graft/tree/main/pilot#verify-an-audit">check the signature locally</a>.</p>
@@ -128,14 +135,14 @@ cd pilot &amp;&amp; bin/pilot serve</code></pre>
             <img src="/x.svg" width="14" height="14" alt="X">@atharvaxdevs
           </a>
         </div>
-        <div><h3>Product</h3><ul><li><a href="/pilot">Graft Pilot</a></li><li><a href="/#how">How it works</a></li><li><a href="/benchmarks">Benchmarks</a></li><li><a href="/#faq">FAQ</a></li></ul></div>
+        <div><h3>Product</h3><ul><li><a href="/pilot">Graft Pilot</a></li><li><a href="#run">Replay</a></li><li><a href="/benchmarks">Benchmarks</a></li><li><a href="#audit">Audit</a></li></ul></div>
         <div><h3>Docs</h3><ul><li><a href="/docs">Quickstart</a></li><li><a href="/docs#snapshots">S3 snapshots</a></li><li><a href="/docs#kubernetes">Kubernetes</a></li></ul></div>
         <div><h3>Open source</h3><ul><li><a href="https://github.com/atharvamhaske/gofunc">gofunc ↗</a></li><li><a href="https://github.com/FerretDB/FerretDB">FerretDB ↗</a></li><li><a href="https://www.postgresql.org/">PostgreSQL ↗</a></li></ul></div>
       </div>
       <div class="wordmark" aria-hidden="true">Graft</div>
     </footer>
   </div>
-  <script src="/field.js"></script>
+  <script src="/valley.js"></script>
   <script src="/copy.js"></script>
-  <script src="/pilot.js"></script>
+  <script src="/pilot.js?v=valley"></script>
 </body></html>
