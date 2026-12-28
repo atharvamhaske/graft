@@ -187,6 +187,9 @@ func TestDistributedJobs(t *testing.T) {
 					t.Fatal("coordinator must not count toward worker placement")
 				}
 				if role == "worker" {
+					if job.Spec.BackoffLimit == nil || *job.Spec.BackoffLimit != 6 {
+						t.Fatal("expected two retries per worker in the Job budget")
+					}
 					const key = "graft.atharvamhaske.dev/worker-group"
 					if len(spread) != 1 || spread[0].TopologyKey != core.LabelHostname || spread[0].WhenUnsatisfiable != core.ScheduleAnyway || spread[0].MaxSkew != 1 || spread[0].LabelSelector == nil || spread[0].LabelSelector.MatchLabels[key] != "123" || job.Spec.Template.Labels[key] != "123" {
 						t.Fatal("expected per-migration worker spread")

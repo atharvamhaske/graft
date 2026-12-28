@@ -277,6 +277,8 @@ func workerJob(m *unstructured.Unstructured, name, image, role string) (*unstruc
 			MaxSkew: 1, TopologyKey: core.LabelHostname, WhenUnsatisfiable: core.ScheduleAnyway,
 			LabelSelector: &meta.LabelSelector{MatchLabels: labels},
 		}}
+		// Kubernetes counts failed pods across the entire Job.
+		*job.Spec.BackoffLimit *= int32(spec.WorkerPods)
 		job.Spec.Parallelism = new(int32(spec.WorkerPods))
 		job.Spec.Completions = new(int32(spec.WorkerPods))
 	}

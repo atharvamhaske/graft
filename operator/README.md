@@ -30,7 +30,7 @@ Use an importer image with distributed roles (commit `37fa834` or later). Set `w
 
 Kubernetes prefers to spread workers of the same migration across hostnames. This is a preference, so workers can share a host when capacity is limited. A frozen node can hold database locks until PostgreSQL detects a lost session. Test connection and idle transaction timeouts against your workload.
 
-The coordinator Job in `status.jobName` plans ranges, verifies and publishes. The parallel Job in `status.workerJobName` claims ranges using PostgreSQL session locks. A disconnected worker releases its range for another pod to resume. Worker completion alone cannot mark a migration successful.
+The coordinator Job in `status.jobName` plans ranges, verifies and publishes. The parallel Job in `status.workerJobName` claims ranges using PostgreSQL session locks. A disconnected worker releases its range for another pod to resume. The worker Job shares a retry budget of twice the requested pod count. The coordinator retains two retries. Worker completion alone cannot mark a migration successful.
 
 ## Online capture
 
