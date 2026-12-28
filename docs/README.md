@@ -47,6 +47,7 @@ Start with the [sequential and concurrent benchmarks](benchmarks.md#sequential-v
 - [Test with public data](benchmarks.md#geonames-open-data)
 - [Recover a million-row migration](benchmarks.md#one-million-orders-on-kind)
 - [Verify five million orders after a restart](benchmarks.md#five-million-orders-with-a-forced-restart)
+- [Prepare a cumulative petabyte run](benchmarks.md#plan-a-cumulative-petabyte)
 - [Measure S3 restores](benchmarks.md#verified-s3-restore)
 - [Measure oplog replay](benchmarks.md#oplog-sql-replay)
 

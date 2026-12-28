@@ -325,13 +325,20 @@ docker build --load -f deploy/Dockerfile -t graft-scale:local "$build"
 kind load docker-image graft-scale:local --name graft-dev
 job=$(kubectl create -f deploy/scale.yaml -o name)
 kubectl wait --for=condition=complete "$job" --timeout=15m
-kubectl get "$job" -o jsonpath='{.status}'
-kubectl logs -l "job-name=${job#*/}" --tail=-1 | grep verified_bytes
+kubectl get "$job" -o json > "$build/job.json"
+kubectl logs -l "job-name=${job#*/}" --tail=-1 |
+  go run ./deploy/scalecheck "$build/job.json"
 ```
 
 The default covers 64 MiB. Expect completed indexes `0-3` and `16777216` verified bytes per index. Count each successful index once. Use Job start and completion times for end-to-end throughput. The per-pod migration timer excludes seeding, independent verification and cleanup.
 
 On kind with FerretDB 1.24 and PostgreSQL 16, we raised each shard to 64 MiB and deleted the pod for index 0 during its run. Kubernetes recorded one failed attempt and replaced it. All four indexes finished in 48 seconds, covering 262,144 unique IDs and 268,435,456 verified BSON bytes. The replacement regenerated the same range in a fresh collection. The original benchmark left a source collection behind. After adding SIGTERM handling, we repeated the deletion during a 64 MiB shard. The retry passed and the aborted attempt left no new collection. A hard kill or an expired grace period can still bypass cleanup.
+
+### Local storage pilot
+
+One 1 GiB shard on kind verified 1,048,576 rows. Migration took 145.67 seconds. The Job finished in 189 seconds including seeding, independent checks and cleanup. To repeat it, set both `completions` and `parallelism` to 1 and use `-graft.shard-bytes=1073741824`.
+
+We sampled `pg_database_size(current_database())` about every three seconds. Peak growth above baseline was 1.64 GiB in the FerretDB backend and 2.80 GiB in the target. Each PostgreSQL instance also grew its WAL directory by 576 MiB, measured with `pg_ls_waldir()`. These samples can miss short peaks. A 16 KiB log-checking test overlapped the end of the run. Allow extra disk for WAL retention and concurrent attempts.
 
 ### Plan a cumulative petabyte
 
@@ -363,7 +370,14 @@ kubectl -n "$BENCH_NS" patch "$job" -p '{"spec":{"suspend":false}}'
 kubectl -n "$BENCH_NS" get "$job" -o jsonpath='{.metadata.uid}{" "}{.status}'
 ```
 
-After the pilot passes, use the same commands with `full.yaml` on the provisioned cluster. Archive logs throughout the run. Keep the Job UID, image digest, failed attempts, start and completion times. Require `Complete=True`, no failed indexes and `completedIndexes=0-99999`. Check one successful log per index for `verified_bytes=10000000000 rows=9765625`. Never count a replacement twice. Discard the isolated databases after the run.
+After the pilot passes, use the same commands with `full.yaml` on the provisioned cluster. Archive logs throughout the run. Keep the Job UID, image digest, failed attempts, start and completion times. Require `Complete=True`, no failed indexes and `completedIndexes=0-99999`. Export the benchmark container logs as plain text, one message per line, to `shards.log`. Keep only this Job's logs. Pods can disappear before the run finishes.
+
+```sh
+kubectl -n "$BENCH_NS" get "$job" -o json > "$plans/job.json"
+go run ./deploy/scalecheck "$plans/job.json" < shards.log
+```
+
+[Scalecheck](../deploy/scalecheck/main.go) checks completion, Job UID, index coverage, row counts and byte totals. It counts repeated results once. For the full plan, require `indexes=100000 verified_bytes=1000000000000000 rows=976562500000`. We tested the checker with four live indexes and separately with 100,000 synthetic records. Discard the isolated databases after the run.
 
 ## Large snapshot stream on a Mac
 
