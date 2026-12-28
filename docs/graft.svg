@@ -1,1 +1,59 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 708" width="1280" height="708" font-family="Arial,sans-serif" font-size="20" fill="#1d3951"><defs><marker id="tip" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#42647e"/></marker></defs><rect width="1280" height="708" rx="16" fill="#f8fbff"/><text x="40" y="56" font-size="34" font-weight="700">Graft</text><text x="150" y="55" font-size="24" fill="#345570">FerretDB to PostgreSQL</text><path d="M40 85H1240" stroke="#cbdae8"/><g fill="#446580" font-size="16" font-weight="700" letter-spacing="2"><text x="40" y="126">01   CONTROL AND PUBLICATION</text><text x="40" y="450">02   DATA COPY</text></g><g transform="translate(40 150)"><rect width="320" height="170" rx="18" fill="#e0f2fe" stroke="#075985" stroke-width="2"/><text x="24" y="46" font-weight="700" font-size="24" fill="#075985">Kubernetes operator</text><text x="24" y="95">Reads GraftMigration</text><text x="24" y="126">Creates two Go Jobs</text></g><g transform="translate(480 150)"><rect width="320" height="170" rx="18" fill="#e0f2fe" stroke="#075985" stroke-width="2"/><text x="24" y="46" font-weight="700" font-size="24" fill="#075985">Go coordinator</text><text x="24" y="95">Plans ranges and replays</text><text x="24" y="126">Verifies every wire row</text></g><g transform="translate(920 150)"><rect width="320" height="170" rx="18" fill="#dcfce7" stroke="#05634d" stroke-width="2"/><text x="24" y="46" font-weight="700" font-size="24" fill="#05634d">Published table</text><text x="24" y="95">Rename and completion</text><text x="24" y="126">in one transaction</text></g><g transform="translate(40 475)"><rect width="320" height="170" rx="18" fill="#fef3c7" stroke="#76450b" stroke-width="2"/><text x="24" y="46" font-weight="700" font-size="24" fill="#76450b">FerretDB 1.24</text><text x="24" y="95">BSON or direct scan</text><text x="24" y="126">Online trigger logs IDs</text></g><g transform="translate(480 475)"><rect width="320" height="170" rx="18" fill="#e0f2fe" stroke="#075985" stroke-width="2"/><text x="24" y="46" font-weight="700" font-size="24" fill="#075985">Go worker pods</text><text x="24" y="95">Claim ranges by lock</text><text x="24" y="126">Map BSON to SQL rows</text></g><g transform="translate(920 475)"><rect width="320" height="170" rx="18" fill="#dcfce7" stroke="#05634d" stroke-width="2"/><text x="24" y="46" font-weight="700" font-size="24" fill="#05634d">PostgreSQL staging</text><text x="24" y="95">COPY and checkpoint</text><text x="24" y="126">One WAL-backed commit</text></g><path d="M368 235 L472 235" stroke="#42647e" stroke-width="2.5" marker-end="url(#tip)"/><text x="420" y="220" fill="#345570" font-size="17" text-anchor="middle">launch</text><path d="M808 235 L912 235" stroke="#42647e" stroke-width="2.5" marker-end="url(#tip)"/><text x="860" y="220" fill="#345570" font-size="17" text-anchor="middle">publish</text><path d="M368 560 L472 560" stroke="#42647e" stroke-width="2.5" marker-end="url(#tip)"/><text x="420" y="545" fill="#345570" font-size="17" text-anchor="middle">read</text><path d="M808 560 L912 560" stroke="#42647e" stroke-width="2.5" marker-end="url(#tip)"/><text x="860" y="545" fill="#345570" font-size="17" text-anchor="middle">batch</text><path d="M1080 467 L1080 328" stroke="#42647e" stroke-width="2.5" marker-end="url(#tip)"/><text x="1130" y="401" fill="#345570" font-size="17" text-anchor="middle">rename</text><path d="M640 328 L640 467" stroke="#42647e" stroke-width="2.5" marker-end="url(#tip)"/><text x="702" y="401" fill="#345570" font-size="17" text-anchor="middle">range plan</text><path d="M285 467 L532 328" stroke="#42647e" stroke-width="2.5" marker-end="url(#tip)"/><text x="360" y="392" fill="#345570" font-size="17" text-anchor="middle">wire check</text><text x="40" y="685" font-size="17" fill="#446580">Recovery   /   Released locks let another worker resume from the last committed ID.</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" role="img" aria-labelledby="title desc" font-family="Arial, Helvetica, sans-serif">
+<title id="title">Graft migration architecture</title>
+<desc id="desc">FerretDB documents reach PostgreSQL through a direct copy or an offline S3 snapshot. Graft verifies all rows before publication.</desc>
+<rect width="1280" height="720" fill="#fff"/>
+<path d="M264 316L308 316M298 310l10 6 -10 6" fill="none" stroke="#006958" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<path d="M580 316L620 316M610 310l10 6 -10 6" fill="none" stroke="#006958" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<path d="M892 316L936 316M926 310l10 6 -10 6" fill="none" stroke="#006958" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<path d="M264 572L308 572M298 566l10 6 -10 6" fill="none" stroke="#21589a" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<path d="M580 572L620 572M610 566l10 6 -10 6" fill="none" stroke="#21589a" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<path d="M892 572L936 572M926 566l10 6 -10 6" fill="none" stroke="#21589a" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<path d="M444 188L444 216M438 206l6 10 6 -10" fill="none" stroke="#405d72" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<rect x="40" y="224" width="216" height="436" rx="12" fill="#f4f7fa" stroke="#bdceda"/>
+<text x="60" y="264" font-size="16" fill="#405d72">SOURCE</text>
+<text x="60" y="312" font-size="32" fill="#132f47">FerretDB</text>
+<text x="60" y="360" font-size="20" fill="#405d72">One collection</text>
+<text x="60" y="388" font-size="20" fill="#405d72">of BSON records</text>
+<text x="60" y="476" font-size="24" fill="#132f47">Online copy</text>
+<text x="60" y="520" font-size="20" fill="#405d72">Record changes</text>
+<text x="60" y="548" font-size="20" fill="#405d72">as workers read.</text>
+<text x="60" y="576" font-size="20" fill="#405d72">Replay changes</text>
+<text x="60" y="604" font-size="20" fill="#405d72">before verification.</text>
+<rect x="316" y="224" width="256" height="180" rx="12" fill="#e9f8f3" stroke="#86c8b5"/>
+<text x="336" y="260" font-size="16" fill="#006958">DIRECT   /   1</text>
+<text x="336" y="304" font-size="28" fill="#132f47">Read ID ranges</text>
+<text x="336" y="344" font-size="20" fill="#405d72">Each worker reads</text>
+<text x="336" y="372" font-size="20" fill="#405d72">one range at a time.</text>
+<rect x="628" y="224" width="256" height="180" rx="12" fill="#e9f8f3" stroke="#86c8b5"/>
+<text x="648" y="260" font-size="16" fill="#006958">DIRECT   /   2</text>
+<text x="648" y="304" font-size="28" fill="#132f47">Copy batches</text>
+<text x="648" y="344" font-size="20" fill="#405d72">Write rows into a</text>
+<text x="648" y="372" font-size="20" fill="#405d72">staging table.</text>
+<rect x="316" y="480" width="256" height="180" rx="12" fill="#eef5ff" stroke="#9abce1"/>
+<text x="336" y="516" font-size="16" fill="#21589a">OFFLINE   /   1</text>
+<text x="336" y="560" font-size="28" fill="#132f47">Export to S3</text>
+<text x="336" y="600" font-size="20" fill="#405d72">Pause writes. Save</text>
+<text x="336" y="628" font-size="20" fill="#405d72">chunks and a manifest.</text>
+<rect x="628" y="480" width="256" height="180" rx="12" fill="#eef5ff" stroke="#9abce1"/>
+<text x="648" y="516" font-size="16" fill="#21589a">OFFLINE   /   2</text>
+<text x="648" y="560" font-size="28" fill="#132f47">Restore from S3</text>
+<text x="648" y="600" font-size="20" fill="#405d72">Check each chunk</text>
+<text x="648" y="628" font-size="20" fill="#405d72">before loading rows.</text>
+<rect x="944" y="224" width="296" height="436" rx="12" fill="#132f47" stroke="#132f47"/>
+<text x="964" y="264" font-size="16" fill="#91dccb">DESTINATION</text>
+<text x="964" y="312" font-size="32" fill="#ffffff">PostgreSQL</text>
+<text x="964" y="368" font-size="24" fill="#91dccb">Save progress</text>
+<text x="964" y="400" font-size="20" fill="#ffffff">Commit each batch with</text>
+<text x="964" y="426" font-size="20" fill="#ffffff">its checkpoint.</text>
+<text x="964" y="472" font-size="24" fill="#91dccb">Verify every row</text>
+<text x="964" y="504" font-size="20" fill="#ffffff">Compare against FerretDB</text>
+<text x="964" y="530" font-size="20" fill="#ffffff">or the S3 snapshot.</text>
+<text x="964" y="576" font-size="24" fill="#91dccb">Publish the table</text>
+<text x="964" y="608" font-size="20" fill="#ffffff">Rename the table in one</text>
+<text x="964" y="634" font-size="20" fill="#ffffff">transaction.</text>
+<rect x="316" y="100" width="568" height="80" rx="12" fill="#f4f7fa" stroke="#bdceda"/>
+<text x="336" y="132" font-size="24" fill="#132f47">Kubernetes operator</text>
+<text x="336" y="164" font-size="20" fill="#405d72">Starts a coordinator and optional worker jobs.</text>
+<text x="40" y="64" font-size="40" fill="#132f47">Graft</text>
+<text x="168" y="64" font-size="28" fill="#405d72">FerretDB to PostgreSQL</text>
+</svg>
