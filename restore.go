@@ -18,32 +18,38 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-func checkedChunk(data []byte) ([]byte, error) {
+// Carry the digest computed by the downloader into ordered verification.
+type verifiedChunk struct {
+	data []byte
+	sum  [sha256.Size]byte
+}
+
+func checkedChunk(data []byte) (verifiedChunk, error) {
 	if len(data) <= sha256.Size {
-		return nil, errors.New("truncated snapshot chunk")
+		return verifiedChunk{}, errors.New("truncated snapshot chunk")
 	}
 	raw := data[:len(data)-sha256.Size]
 	digest := sha256.Sum256(raw)
 	if !bytes.Equal(digest[:], data[len(raw):]) {
-		return nil, errors.New("snapshot checksum mismatch")
+		return verifiedChunk{}, errors.New("snapshot checksum mismatch")
 	}
-	return raw, nil
+	return verifiedChunk{data: raw, sum: digest}, nil
 }
 
-func (s snapshot) chunk(ctx context.Context, i int64) ([]byte, error) {
+func (s snapshot) chunk(ctx context.Context, i int64) (verifiedChunk, error) {
 	data, err := s.store.get(ctx, s.key(i), maxDocument+sha256.Size)
 	if err != nil {
-		return nil, err
+		return verifiedChunk{}, err
 	}
-	raw, err := checkedChunk(data)
+	chunk, err := checkedChunk(data)
 	if err != nil {
-		return nil, fmt.Errorf("chunk %d: %w", i, err)
+		return verifiedChunk{}, fmt.Errorf("chunk %d: %w", i, err)
 	}
-	return raw, nil
+	return chunk, nil
 }
 
 // Re-read every chunk, including those checkpointed by a previous process.
-func snapshotFrames(m manifest, next func(context.Context) ([]byte, error)) func(context.Context) (bson.Raw, error) {
+func snapshotFrames(m manifest, next func(context.Context) (verifiedChunk, error)) func(context.Context) (bson.Raw, error) {
 	digest := sha256.New()
 	var data []byte
 	var i int64
@@ -59,9 +65,8 @@ func snapshotFrames(m manifest, next func(context.Context) ([]byte, error)) func
 			if err != nil {
 				return nil, err
 			}
-			sum := sha256.Sum256(chunk)
-			digest.Write(sum[:])
-			data = chunk
+			digest.Write(chunk.sum[:])
+			data = chunk.data
 			i++
 		}
 		return nextFrame(&data)
@@ -70,9 +75,9 @@ func snapshotFrames(m manifest, next func(context.Context) ([]byte, error)) func
 
 // Each downloader owns every nth chunk. Unbuffered sends bound read-ahead
 // to one chunk per downloader, even when the first request stalls.
-func orderedChunks(ctx context.Context, start, end int64, downloads int, read func(context.Context, int64) ([]byte, error)) (func(context.Context) ([]byte, error), func()) {
+func orderedChunks(ctx context.Context, start, end int64, downloads int, read func(context.Context, int64) (verifiedChunk, error)) (func(context.Context) (verifiedChunk, error), func()) {
 	type result struct {
-		data []byte
+		data verifiedChunk
 		err  error
 	}
 	work, cancel := context.WithCancel(ctx)
@@ -97,18 +102,18 @@ func orderedChunks(ctx context.Context, start, end int64, downloads int, read fu
 		})
 	}
 	i := start
-	next := func(ctx context.Context) ([]byte, error) {
+	next := func(ctx context.Context) (verifiedChunk, error) {
 		if i == end {
-			return nil, nil
+			return verifiedChunk{}, nil
 		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return verifiedChunk{}, ctx.Err()
 		case <-work.Done():
-			return nil, work.Err()
+			return verifiedChunk{}, work.Err()
 		case chunk := <-lanes[(i-start)%width]:
 			if chunk.err != nil {
-				return nil, fmt.Errorf("download chunk %d: %w", i, chunk.err)
+				return verifiedChunk{}, fmt.Errorf("download chunk %d: %w", i, chunk.err)
 			}
 			i++
 			return chunk.data, nil
@@ -117,15 +122,15 @@ func orderedChunks(ctx context.Context, start, end int64, downloads int, read fu
 	return next, func() { cancel(); wg.Wait() }
 }
 
-func restoreChunks(ctx context.Context, start, end int64, downloads int, read func(context.Context, int64) ([]byte, error), write func(int64, []byte) error) error {
+func restoreChunks(ctx context.Context, start, end int64, downloads int, read func(context.Context, int64) (verifiedChunk, error), write func(int64, []byte) error) error {
 	next, stop := orderedChunks(ctx, start, end, downloads, read)
 	defer stop()
 	for i := start; i < end; i++ {
-		data, err := next(ctx)
+		chunk, err := next(ctx)
 		if err != nil {
 			return err
 		}
-		if err := write(i, data); err != nil {
+		if err := write(i, chunk.data); err != nil {
 			return fmt.Errorf("restore chunk %d: %w", i, err)
 		}
 	}

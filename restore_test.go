@@ -21,9 +21,9 @@ func TestRestoreReadAhead(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	started := make(chan int64, 4)
-	read := func(ctx context.Context, i int64) ([]byte, error) {
+	read := func(ctx context.Context, i int64) (verifiedChunk, error) {
 		started <- i
-		return []byte{byte(i)}, nil
+		return verifiedChunk{data: []byte{byte(i)}}, nil
 	}
 	var committed []int64
 	err := restoreChunks(ctx, 2, 6, 1, read, func(i int64, chunk []byte) error {
@@ -56,14 +56,14 @@ func TestRestoreWriterFailure(t *testing.T) {
 	started := make(chan struct{}, 3)
 	stopped := make(chan struct{}, 3)
 	failure := errors.New("checkpoint failed")
-	read := func(ctx context.Context, i int64) ([]byte, error) {
+	read := func(ctx context.Context, i int64) (verifiedChunk, error) {
 		if i == 0 {
-			return []byte{1}, nil
+			return verifiedChunk{data: []byte{1}}, nil
 		}
 		started <- struct{}{}
 		<-ctx.Done()
 		stopped <- struct{}{}
-		return nil, ctx.Err()
+		return verifiedChunk{}, ctx.Err()
 	}
 	err := restoreChunks(ctx, 0, 9, 3, read, func(int64, []byte) error {
 		for range 3 {
@@ -85,11 +85,11 @@ func TestRestoreWriterFailure(t *testing.T) {
 
 func TestRestoreDownloadFailure(t *testing.T) {
 	failure := errors.New("missing chunk")
-	read := func(_ context.Context, i int64) ([]byte, error) {
+	read := func(_ context.Context, i int64) (verifiedChunk, error) {
 		if i == 3 {
-			return nil, failure
+			return verifiedChunk{}, failure
 		}
-		return []byte{1}, nil
+		return verifiedChunk{data: []byte{1}}, nil
 	}
 	var committed []int64
 	err := restoreChunks(t.Context(), 2, 5, 3, read, func(i int64, _ []byte) error {
@@ -224,20 +224,20 @@ func TestRestoreOutOfOrder(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	ready := make(chan struct{}, 2)
-	read := func(ctx context.Context, i int64) ([]byte, error) {
+	read := func(ctx context.Context, i int64) (verifiedChunk, error) {
 		switch i {
 		case 7:
 			for range 2 {
 				select {
 				case <-ready:
 				case <-ctx.Done():
-					return nil, ctx.Err()
+					return verifiedChunk{}, ctx.Err()
 				}
 			}
 		case 8, 9:
 			ready <- struct{}{}
 		}
-		return []byte{byte(i)}, nil
+		return verifiedChunk{data: []byte{byte(i)}}, nil
 	}
 	var committed []int64
 	err := restoreChunks(ctx, 7, 14, 3, read, func(i int64, data []byte) error {
@@ -262,8 +262,8 @@ func TestRestoreDownloadLimit(t *testing.T) {
 }
 
 func TestRestoreEmptySnapshot(t *testing.T) {
-	next, stop := orderedChunks(t.Context(), 0, 0, 4, func(context.Context, int64) ([]byte, error) {
-		return nil, errors.New("unexpected download")
+	next, stop := orderedChunks(t.Context(), 0, 0, 4, func(context.Context, int64) (verifiedChunk, error) {
+		return verifiedChunk{}, errors.New("unexpected download")
 	})
 	defer stop()
 	sum := sha256.Sum256(nil)
@@ -274,5 +274,33 @@ func TestRestoreEmptySnapshot(t *testing.T) {
 	m.SHA256 = "wrong"
 	if _, err := snapshotFrames(m, next)(t.Context()); err == nil {
 		t.Fatal("accepted invalid ordered digest")
+	}
+}
+
+func TestSnapshotRejectsReorderedChunks(t *testing.T) {
+	var objects [][]byte
+	digest := sha256.New()
+	for i := range 2 {
+		raw, err := bson.Marshal(bson.D{{Key: "_id", Value: i}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(raw)
+		digest.Write(sum[:])
+		objects = append(objects, append(raw, sum[:]...))
+	}
+	m := manifest{Rows: 2, Chunks: 2, SHA256: hex.EncodeToString(digest.Sum(nil))}
+	next, stop := orderedChunks(t.Context(), 0, m.Chunks, 2, func(_ context.Context, i int64) (verifiedChunk, error) {
+		return checkedChunk(objects[1-i])
+	})
+	defer stop()
+	frame := snapshotFrames(m, next)
+	for range m.Rows {
+		if raw, err := frame(t.Context()); err != nil || raw == nil {
+			t.Fatalf("valid individual chunk rejected: %v", err)
+		}
+	}
+	if _, err := frame(t.Context()); err == nil || !strings.Contains(err.Error(), "ordered snapshot digest mismatch") {
+		t.Fatalf("expected ordered digest failure, got %v", err)
 	}
 }
