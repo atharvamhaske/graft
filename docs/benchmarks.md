@@ -181,6 +181,46 @@ from partitioned_orders a full join recovered_orders b using (id);
 
 In one local trial, we interrupted a worker after observing 46,000 committed rows and the coordinator after all 24 ranges finished. The table stayed hidden until verification. Kubernetes recorded one failed attempt for each Job. The coordinator Job finished in 73 seconds including retry time. All 1,000,000 rows matched, with 56 MB of raw BSON. This tests pod replacement on one node. It does not cover losing the node or its storage.
 
+## Five million orders with a forced restart
+
+Use disposable PostgreSQL 16 databases and FerretDB 1.24 with its PostgreSQL backend. Set the three [test URLs](#checks) and keep writes paused so the generated fixture stays unchanged.
+
+```sh
+export FERRETDB_URI="${GRAFT_TEST_FERRETDB_URI:?}" DATABASE_URL="${GRAFT_TEST_DATABASE_URL:?}"
+export GRAFT_SOURCE_PG="${GRAFT_TEST_SOURCE_PG:?}" GRAFT_READER=postgres
+export GRAFT_WORKERS=4 GRAFT_PARTITIONS=32 GRAFT_BATCH_ROWS=5000 GRAFT_WIRE_STATS=true
+go run ./deploy/seed -bulk-orders 5000000
+go build -o ./graft .
+./graft shop partorders orders _id:bigint customer:text qty:bigint paid:boolean
+```
+
+For the recovery drill, interrupt only this importer during copying. Check the committed ranges in the destination, then rerun the identical import command. A hard process kill tests abrupt failure. Ctrl+C requests a graceful stop.
+
+```sql
+SELECT part, copied, done, to_regclass('public.orders') AS published
+FROM public.graft_ranges WHERE target='orders' ORDER BY part;
+```
+
+After publication, run the [independent fixture check](../deploy/seed/verify_test.go). It sorts rows by the mapped order number and regenerates each expected order. PostgreSQL may use temporary disk for the sort. The Go client checks one row at a time.
+
+```sh
+go test -v -count=1 -timeout=15m -run '^TestMigratedOrders$' ./deploy/seed \
+  -args -graft.table=orders -graft.orders=5000000
+```
+
+On an Apple M5, Graft at `9bf4f1c` copied five million orders with 280 MB of raw BSON. FerretDB 1.24 and two PostgreSQL 16 instances shared a two-CPU Docker VM. We killed the importer after 1,030,000 committed rows. PostgreSQL still hid the target and retained four checkpoints.
+
+| Step | Observed time |
+|---|---:|
+| Seed five million orders | 97.28 s |
+| Start to interruption | About 12 s |
+| Resume 3,970,000 rows, verify all five million and publish | 186.94 s |
+| Separate fixture check | 7.42 s |
+
+The resumed Go process peaked at 27.5 MiB resident memory. The 32 destination partitions including indexes used 1.37 GB. The independent check found no missing, duplicate or altered orders. The final table contained 2,500,000 paid orders and a quantity sum of 12,500,002,500,000. No range or parent checkpoints remained.
+
+During the retry, the source held a write-blocking lock for at least 159 seconds. We sampled the transaction age once a second while the lock was granted. The importer made 20,000 `getMore` requests during verification. This single run used small documents and local storage.
+
 ## Restore after losing both database volumes
 
 The [Go recovery test](../volume_loss_test.go) uses a new namespace on kind. It deletes only the database deployments it creates there. Their data lives on temporary `emptyDir` volumes. Keep the bucket outside those pods.
