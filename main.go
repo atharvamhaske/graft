@@ -222,7 +222,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 				if runID == "" {
 					return verify(ctx, tx, table, coll, cols, expected, signature[:])
 				}
-				if _, err := tx.Exec(ctx, "LOCK TABLE "+table.Sanitize()+" IN SHARE MODE"); err != nil {
+				if err := lockLoggedTable(ctx, tx, table); err != nil {
 					return err
 				}
 				err := tx.QueryRow(ctx, `SELECT expected FROM public.graft_completions
@@ -592,8 +592,15 @@ func verifyCount(ctx context.Context, tx pgx.Tx, table pgx.Identifier, expected 
 	return nil
 }
 
-func lockAndCheck(ctx context.Context, tx pgx.Tx, table pgx.Identifier, expected int64, signature []byte) error {
+func lockLoggedTable(ctx context.Context, tx pgx.Tx, table pgx.Identifier) error {
 	if _, err := tx.Exec(ctx, "LOCK TABLE "+table.Sanitize()+" IN SHARE MODE"); err != nil {
+		return err
+	}
+	return requireWAL(ctx, tx.Conn(), table.Sanitize())
+}
+
+func lockAndCheck(ctx context.Context, tx pgx.Tx, table pgx.Identifier, expected int64, signature []byte) error {
+	if err := lockLoggedTable(ctx, tx, table); err != nil {
 		return err
 	}
 	if signature != nil {

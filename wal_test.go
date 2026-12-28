@@ -78,3 +78,29 @@ func testUnloggedResume(t *testing.T, partitioned bool) {
 		t.Fatal(err)
 	}
 }
+
+func TestUnloggedPublishedTableRejected(t *testing.T) {
+	coll, conn := integrationSource(t)
+	ctx, name := t.Context(), coll.Name()
+	t.Setenv("GRAFT_BATCH_ROWS", "1")
+	t.Setenv("GRAFT_RUN_ID", "same-run")
+	if _, err := coll.InsertOne(ctx, bson.M{"_id": 1}); err != nil {
+		t.Fatal(err)
+	}
+	run := func() error { _, _, err := migrate(ctx, "graft_test", name, name); return err }
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	table := pgx.Identifier{"public", name}.Sanitize()
+	defer conn.Exec(ctx, "DROP TABLE "+table)
+	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	if _, err := conn.Exec(ctx, "ALTER TABLE "+table+" SET UNLOGGED"); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"same-run", ""} {
+		t.Setenv("GRAFT_RUN_ID", id)
+		if err := run(); err == nil || !strings.Contains(err.Error(), "not a permanent logged table") {
+			t.Errorf("run ID %q: %v", id, err)
+		}
+	}
+}
