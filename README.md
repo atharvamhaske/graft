@@ -60,6 +60,26 @@ Each row stores a BSON type byte followed by the encoded ID in `id`, canonical E
 SELECT customer, sum(qty) FROM public.orders_import WHERE paid GROUP BY customer;
 ```
 
+## S3 snapshots
+
+Use this CLI path when FerretDB and PostgreSQL cannot connect at the same time. Choose a new prefix in an existing private bucket. Configure AWS SDK credentials and region on each host. For an S3-compatible service, set `GRAFT_S3_ENDPOINT` to its HTTPS URL. HTTP is allowed on loopback for local testing.
+
+```sh
+# Source host with FERRETDB_URI. Pause writes before starting.
+go run . --stage-s3 shop orders s3://my-bucket/shop/orders/run-001
+
+# Destination host with DATABASE_URL. No FerretDB connection required.
+go run . --restore-s3 s3://my-bucket/shop/orders/run-001 orders_snapshot   customer:text qty:bigint paid:boolean
+```
+
+Keep writes paused until staging succeeds. The exporter reads in ID order and uploads up to four chunks concurrently. Each chunk contains BSON documents followed by their SHA-256 digest. The target size is 8 MiB, with individual documents up to 16 MiB. A final manifest records the row count, chunk count and digest of the ordered chunk digests. A retry rescans the source and reuses identical chunks. Changed chunks fail. A source-side sort can be expensive on FerretDB 1.24.
+
+Restore uses one PostgreSQL writer and commits each chunk with its checkpoint. Run the same command to resume. Before publishing, it reads the whole snapshot again and checks the ordered digest, raw BSON, canonical JSON, mapped values and row count. Repeating a completed restore verifies the published table. This path uses an ordinary table and has no live capture, distributed workers or operator integration.
+
+Use a store that honors [conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html). Staging needs object read and write access and [bucket listing permission](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html) to distinguish missing keys from access errors. Restore only needs object reads. Restrict mutation and deletion separately. Checksums detect corruption but cannot authenticate a replaced manifest. Keep the prefix intact through verification. Graft leaves object retention to you.
+
+For a live round trip, set both test connection variables and `GRAFT_TEST_S3_URI` to a disposable S3 prefix. Run `go test -race -count=1 -run '^TestSnapshotRoundTrip$' .`. Each run leaves a unique object prefix for inspection.
+
 ## Resume a paused snapshot
 
 ```sh

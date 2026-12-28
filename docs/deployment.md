@@ -51,6 +51,6 @@ kubectl --context "${CTX:?}" -n graft get graftmigrations -w
 
 ## S3 and recovery
 
-Graft reads FerretDB and publishes to PostgreSQL. It has no S3 input, output or checkpoint backend. For self-managed PostgreSQL, a separate backup process such as [pgBackRest](https://pgbackrest.org/configuration.html) can store base backups and archived WAL in S3. For managed databases, check the provider's restore options. Keep backup credentials separate from Graft.
+The [S3 snapshot CLI](../README.md#s3-snapshots) stages paused collections and restores them independently. PostgreSQL holds restore checkpoints. The operator still runs direct migrations. For self-managed PostgreSQL, a separate backup process such as [pgBackRest](https://pgbackrest.org/configuration.html) can store base backups and archived WAL in S3. For managed databases, check the provider's restore options. Keep backup credentials separate from Graft.
 
 Test [point-in-time recovery](https://www.postgresql.org/docs/16/continuous-archiving.html) on isolated infrastructure. Longer retention increases storage cost. Remote restores depend on bandwidth and WAL replay time. Each database recovers independently. After a restore, verify source and destination consistency before reusing migration state.

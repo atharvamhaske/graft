@@ -15,6 +15,12 @@ Graft copies one FerretDB collection into a new PostgreSQL table. Each row retai
 5. In online mode the coordinator takes a SHARE lock on the source collection, replays changed IDs and holds the lock through verification and publication. In paused mode the caller must keep writes stopped. Verification reads through FerretDB, comparing counts, typed IDs, SHA-256 digests of BSON and JSON, and all mapped values.
 6. The coordinator renames the stage, records completion and removes checkpoints in one destination transaction. It releases the source lock and cleans up capture objects. Only the coordinator reports publication.
 
+## Offline transfer through S3
+
+The [exporter](../snapshot.go) reads a paused collection through FerretDB and publishes a manifest after all conditional uploads succeed. The [restorer](../restore.go) checks each chunk before COPY. Its checkpoint stores the next chunk number in the same transaction as the rows. A second pass verifies the full snapshot before atomic publication. The two hosts share object storage and need no direct connection.
+
+In a local SeaweedFS 4.57 test, a one-million-row export reused its first chunk after interruption. A restore interrupted at 149,796 rows rejected a damaged second chunk without advancing its checkpoint. After repair it published one million distinct IDs. A full join against the direct import found no mismatched raw BSON or mapped fields.
+
 ## WAL and source changes
 
 PostgreSQL [write-ahead logging](https://www.postgresql.org/docs/16/wal-intro.html) protects committed database changes during crash recovery. Graft uses permanent tables and checks writing sessions in [wal.go](../wal.go). It rejects disabled fsync, disabled full-page writes, asynchronous commit, minimal WAL level and unlogged migration tables. Review [PostgreSQL WAL settings](https://www.postgresql.org/docs/16/runtime-config-wal.html) before deploying. Graft does not alter cluster settings.
