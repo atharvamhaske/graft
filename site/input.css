@@ -9,5 +9,23 @@
     font-weight: 100 900;
     src: url('/geist.woff2') format('woff2');
   }
+  @font-face {
+    font-family: Graftserif;
+    font-display: swap;
+    font-weight: 400;
+    src: url('/serif.woff2') format('woff2');
+  }
+  @font-face {
+    font-family: Graftpixel;
+    font-display: swap;
+    font-weight: 400;
+    src: url('/pixel.woff2') format('woff2');
+  }
+  @font-face {
+    font-family: Graftmono;
+    font-display: swap;
+    font-weight: 100 900;
+    src: url('/mono.woff2') format('woff2');
+  }
   :focus-visible { @apply outline-2 outline-offset-4 outline-accent; }
 }
