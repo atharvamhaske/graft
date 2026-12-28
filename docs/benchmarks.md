@@ -73,6 +73,12 @@ With all three test connection variables set, run `go test -run '^$' -bench '^Be
 
 On the Apple M5 setup below, wire replay averaged 3.316 s and direct replay averaged 0.482 s. Cumulative Go allocations rose from 51.2 to 56.8 MB per iteration. These results depend on the change volume, collection size and document shape.
 
+### What happens to writes during cutover?
+
+Graft locks the source while it checks the copy and publishes the table. An insert queued behind that lock took 22.85 seconds in a local run with 238,155 rows. That measures one client's wait and insert, including 12 ms of test setup. The insert reached FerretDB after publication, so the new table did not contain it.
+
+For a final move, pause writers and drain outstanding requests before cutover. Point them at the new database before resuming. To repeat the test with the three connections above, run `go test -run '^TestCutoverWriter$' -count=1 -v -args -graft.geonames=/path/to/cities500.txt`.
+
 ## Sequential vs concurrent on Apple M5
 
 The Go client ran natively on a 10-core Apple M5 with 16 GiB RAM, macOS 27.3 and Go 1.27.4 arm64. FerretDB 1.24.0 and two PostgreSQL 16.16 instances shared a local Docker VM with 2 CPUs and 8 GiB RAM.
