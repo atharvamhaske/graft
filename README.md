@@ -39,6 +39,16 @@ With Tilt running, use the same kubeconfig and run `go run ./cmd/dashboard`. Ope
 
 ## Performance
 
-On an Apple M5, Graft verified 10,653 documents/s with sequential copy and verification. Four workers with pipelined verification reached 12,005 documents/s. These are [median results](docs/benchmarks.md) from three runs on 30,000 documents.
+One operation copies and verifies one document. These are medians from three runs of 30,000 documents on an Apple M5.
+
+| Verification | Copy workers | Ops/s | Time | Speedup |
+|---|---:|---:|---:|---:|
+| Sequential | 1 | 10,653 | 2.816 s | 1.00× |
+| Pipelined | 1 | 11,076 | 2.709 s | 1.04× |
+| Pipelined | 2 | 11,467 | 2.616 s | 1.08× |
+| Pipelined | 4 | 12,005 | 2.499 s | 1.13× |
+| Pipelined | 8 | 11,843 | 2.533 s | 1.11× |
+
+Sequential verification does each step in order. Pipelining lets Graft prepare the next checks while PostgreSQL runs earlier ones. Four workers were fastest here, about 13% ahead of the sequential run. [Reproduce the benchmark](docs/benchmarks.md#sequential-vs-concurrent-on-apple-m5).
 
 [Deployment guide](docs/deployment.md) · [Brand kit](assets/brand)
