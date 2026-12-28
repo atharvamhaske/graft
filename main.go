@@ -94,6 +94,12 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	if liveURL != "" && (clientOptions.Auth == nil || clientOptions.Auth.Username == "") {
 		return 0, 0, fmt.Errorf("live capture requires the FerretDB backend role in FERRETDB_URI")
 	}
+	wire, err := configureWire(clientOptions)
+	if err != nil {
+		return 0, 0, err
+	}
+	ctx = wire.context(ctx)
+	defer wire.report()
 	client, err := mongo.Connect(clientOptions)
 	if err != nil {
 		return 0, 0, err

@@ -120,6 +120,12 @@ Successful publication removes the capture objects. If cleanup fails, rerun whil
 
 Without `GRAFT_BATCH_ROWS`, the copy uses one transaction and a session-scoped trigger. After a hard kill, confirm the session and trigger are gone before removing the orphaned `public.graft_changes_<id>` journal and restarting. Set `GRAFT_TEST_SOURCE_PG` alongside the test connection variables to exercise capture against a disposable PostgreSQL-backed source.
 
+## Wire diagnostics
+
+Set `GRAFT_WIRE_STATS=true` for per-command counts, failures and summed durations at exit. The Go MongoDB driver handles wire framing, pooling and cursor reads. The monitor omits documents and credentials. Concurrent command durations can overlap.
+
+`GRAFT_WIRE_FAILURES=3` opens the circuit after three consecutive network errors or timeouts on monitored read commands. This cancels the run. Successful reads and other command errors reset the streak. A new process starts with a closed circuit. Failures before a command starts are outside this counter. A single failed read can still end the migration sooner. Resume from the last committed checkpoint.
+
 ## Checks
 
 ```sh
