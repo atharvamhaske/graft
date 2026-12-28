@@ -29,17 +29,23 @@ type controller struct {
 	image           string
 }
 
+type snapshotSpec struct {
+	Action string `json:"action"`
+	Name   string `json:"name"`
+}
+
 type migrationSpec struct {
-	Database   string   `json:"database"`
-	Collection string   `json:"collection"`
-	Table      string   `json:"table"`
-	Mappings   []string `json:"mappings"`
-	Partitions int64    `json:"partitions"`
-	BatchRows  int64    `json:"batchRows"`
-	WorkerPods int64    `json:"workerPods,omitempty"`
-	Workers    int64    `json:"workers"`
-	Reader     string   `json:"reader"`
-	Online     bool     `json:"online"`
+	Snapshot   *snapshotSpec `json:"snapshot,omitempty"`
+	Database   string        `json:"database"`
+	Collection string        `json:"collection"`
+	Table      string        `json:"table"`
+	Mappings   []string      `json:"mappings"`
+	Partitions int64         `json:"partitions"`
+	BatchRows  int64         `json:"batchRows"`
+	WorkerPods int64         `json:"workerPods,omitempty"`
+	Workers    int64         `json:"workers"`
+	Reader     string        `json:"reader"`
+	Online     bool          `json:"online"`
 }
 
 func main() {
@@ -248,15 +254,44 @@ func workerJob(m *unstructured.Unstructured, name, image, role string) (*unstruc
 	if spec.Online {
 		keys = append(keys, "GRAFT_SOURCE_PG")
 	}
-	for _, key := range keys {
-		env = append(env, core.EnvVar{Name: key, ValueFrom: &core.EnvVarSource{SecretKeyRef: &core.SecretKeySelector{
-			LocalObjectReference: core.LocalObjectReference{Name: "graft-connections"}, Key: key,
-		}}})
-	}
 	args := append([]string{spec.Database, spec.Collection, spec.Table}, spec.Mappings...)
 	// Preserve literal field names through kubelet environment expansion.
 	for i, arg := range args {
 		args[i] = strings.ReplaceAll(arg, "$", "$$")
+	}
+	if snap := spec.Snapshot; snap != nil {
+		if role != "" || spec.WorkerPods != 0 || spec.Online || spec.Workers != 1 || spec.Reader != "wire" || spec.Partitions != 1 || (spec.BatchRows != 0 && spec.BatchRows != 2000) {
+			return nil, fmt.Errorf("snapshot requires default offline copy settings")
+		}
+		if snap.Name == "" || len(snap.Name) > 128 || strings.Trim(snap.Name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != "" || strings.ContainsAny(snap.Name[:1], "-_") {
+			return nil, fmt.Errorf("invalid snapshot name")
+		}
+		uri := "$(GRAFT_S3_ROOT)/" + snap.Name
+		switch snap.Action {
+		case "stage":
+			if spec.Database == "" || spec.Collection == "" || spec.Table != "" || len(spec.Mappings) != 0 {
+				return nil, fmt.Errorf("stage requires only a database and collection")
+			}
+			args = []string{"--stage-s3", args[0], args[1], uri}
+			keys = []string{"FERRETDB_URI"}
+		case "restore":
+			if spec.Table == "" || spec.Database != "" || spec.Collection != "" {
+				return nil, fmt.Errorf("restore requires a target table and optional mappings")
+			}
+			args = append([]string{"--restore-s3", uri}, args[2:]...)
+			keys = []string{"DATABASE_URL"}
+		default:
+			return nil, fmt.Errorf("invalid snapshot action")
+		}
+		env = []core.EnvVar{{Name: "GRAFT_RUN_ID", Value: string(m.GetUID())}, {Name: "AWS_EC2_METADATA_DISABLED", Value: "true"}, {Name: "SSL_CERT_DIR", Value: "/etc/graft/certs"}}
+		for _, key := range []string{"GRAFT_S3_ROOT", "AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "GRAFT_S3_ENDPOINT"} {
+			env = append(env, secretVar("graft-s3-"+snap.Action, key, key == "AWS_SESSION_TOKEN" || key == "GRAFT_S3_ENDPOINT"))
+		}
+	} else if spec.Database == "--stage-s3" || spec.Database == "--restore-s3" {
+		return nil, fmt.Errorf("reserved database name")
+	}
+	for _, key := range keys {
+		env = append(env, secretVar("graft-connections", key, false))
 	}
 	owner := meta.NewControllerRef(m, m.GroupVersionKind())
 	owner.BlockOwnerDeletion = nil
@@ -279,6 +314,11 @@ func workerJob(m *unstructured.Unstructured, name, image, role string) (*unstruc
 			}},
 		},
 	}
+	if spec.Snapshot != nil {
+		pod := &job.Spec.Template.Spec
+		pod.Volumes = []core.Volume{{Name: "s3-ca", VolumeSource: core.VolumeSource{ConfigMap: &core.ConfigMapVolumeSource{LocalObjectReference: core.LocalObjectReference{Name: "graft-s3-ca"}, Optional: new(true)}}}}
+		pod.Containers[0].VolumeMounts = []core.VolumeMount{{Name: "s3-ca", MountPath: "/etc/graft/certs", ReadOnly: true}}
+	}
 	if role == "worker" {
 		labels := map[string]string{"graft.atharvamhaske.dev/worker-group": string(m.GetUID())}
 		job.Spec.Template.Labels = labels
@@ -293,4 +333,10 @@ func workerJob(m *unstructured.Unstructured, name, image, role string) (*unstruc
 	}
 	obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&job)
 	return &unstructured.Unstructured{Object: obj}, err
+}
+
+func secretVar(secret, key string, optional bool) core.EnvVar {
+	return core.EnvVar{Name: key, ValueFrom: &core.EnvVarSource{SecretKeyRef: &core.SecretKeySelector{
+		LocalObjectReference: core.LocalObjectReference{Name: secret}, Key: key, Optional: &optional,
+	}}}
 }

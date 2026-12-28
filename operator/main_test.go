@@ -253,3 +253,87 @@ func TestInvalidPartitionCount(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotJobs(t *testing.T) {
+	for _, tc := range []struct {
+		mode       string
+		fields     map[string]any
+		args       []string
+		connection string
+	}{
+		{"stage", map[string]any{"database": "shop", "collection": "orders"}, []string{"--stage-s3", "shop", "orders", "$(GRAFT_S3_ROOT)/run-1"}, "FERRETDB_URI"},
+		{"restore", map[string]any{"table": "orders_copy", "mappings": []any{"qty:bigint"}}, []string{"--restore-s3", "$(GRAFT_S3_ROOT)/run-1", "orders_copy", "qty:bigint"}, "DATABASE_URL"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			tc.fields["snapshot"] = map[string]any{"action": tc.mode, "name": "run-1"}
+			m := &unstructured.Unstructured{Object: map[string]any{"spec": tc.fields}}
+			m.SetUID("migration-1")
+			obj, err := workerJob(m, "job", "worker:test", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var job batch.Job
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &job); err != nil {
+				t.Fatal(err)
+			}
+			c := job.Spec.Template.Spec.Containers[0]
+			if !slices.Equal(c.Args, tc.args) {
+				t.Fatal(c.Args)
+			}
+			if len(c.VolumeMounts) != 1 || !c.VolumeMounts[0].ReadOnly || c.VolumeMounts[0].MountPath != "/etc/graft/certs" {
+				t.Fatal("expected read-only CA mount")
+			}
+			keys := map[string]string{}
+			for _, v := range c.Env {
+				if v.ValueFrom == nil {
+					continue
+				}
+				ref := v.ValueFrom.SecretKeyRef
+				if ref == nil || ref.Key != v.Name {
+					t.Fatal(v)
+				}
+				optional := v.Name == "GRAFT_S3_ENDPOINT" || v.Name == "AWS_SESSION_TOKEN"
+				if (ref.Optional != nil && *ref.Optional) != optional {
+					t.Errorf("incorrect optional flag for %s", v.Name)
+				}
+				keys[v.Name] = ref.Name
+			}
+			if keys[tc.connection] != "graft-connections" {
+				t.Fatal(keys)
+			}
+			delete(keys, tc.connection)
+			for _, key := range []string{"GRAFT_S3_ROOT", "AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "GRAFT_S3_ENDPOINT"} {
+				if keys[key] != "graft-s3-"+tc.mode {
+					t.Fatal(keys)
+				}
+				delete(keys, key)
+			}
+			if len(keys) != 0 || len(c.EnvFrom) != 0 {
+				t.Fatal("excess credentials", keys)
+			}
+			tc.fields["online"] = true
+			if _, err := workerJob(m, "job", "worker:test", ""); err == nil {
+				t.Fatal("accepted online snapshot")
+			}
+		})
+	}
+}
+
+func TestSnapshotValidation(t *testing.T) {
+	for _, name := range []string{"", "-invalid", "../other", "one/two", "$(AWS_SECRET_ACCESS_KEY)", "a.b"} {
+		spec := map[string]any{"snapshot": map[string]any{"action": "stage", "name": name}, "database": "shop", "collection": "orders"}
+		if _, err := workerJob(&unstructured.Unstructured{Object: map[string]any{"spec": spec}}, "job", "worker:test", ""); err == nil {
+			t.Errorf("accepted %q", name)
+		}
+	}
+	for _, spec := range []map[string]any{
+		{"database": "--restore-s3", "collection": "orders", "table": "other"},
+		{"snapshot": map[string]any{"action": "copy", "name": "run"}, "table": "other"},
+		{"snapshot": map[string]any{"action": "stage", "name": "run"}, "table": "other"},
+		{"snapshot": map[string]any{"action": "restore", "name": "run"}, "table": "other", "workers": int64(2)},
+	} {
+		if _, err := workerJob(&unstructured.Unstructured{Object: map[string]any{"spec": spec}}, "job", "worker:test", ""); err == nil {
+			t.Errorf("accepted %v", spec)
+		}
+	}
+}

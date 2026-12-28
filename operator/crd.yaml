@@ -26,8 +26,13 @@ spec:
           properties:
             spec:
               type: object
-              required: [database, collection, table]
               x-kubernetes-validations:
+                - rule: "has(self.snapshot) ? (self.snapshot.action == 'stage' ? has(self.database) && has(self.collection) && !has(self.table) && !has(self.mappings) : has(self.table) && !has(self.database) && !has(self.collection)) : has(self.database) && has(self.collection) && has(self.table)"
+                  message: Direct copies require database, collection and table. Stage uses only database and collection. Restore uses table and optional mappings.
+                - rule: "!has(self.snapshot) || (!self.online && self.reader == 'wire' && self.workers == 1 && !has(self.workerPods) && self.partitions == 1 && self.batchRows == 2000)"
+                  message: Snapshots require one offline worker and default copy settings
+                - rule: "has(self.snapshot) || !has(self.database) || !(self.database in ['--stage-s3','--restore-s3'])"
+                  message: Reserved database name
                 - rule: self == oldSelf
                   message: Create a new migration to change the spec
                 - rule: "self.reader != 'postgres' || self.online"
@@ -35,6 +40,12 @@ spec:
                 - rule: "!has(self.workerPods) || (self.workers >= 2 && self.workerPods <= self.workers)"
                   message: Distributed copies need at least two ranges and at most one pod per range
               properties:
+                snapshot:
+                  type: object
+                  required: [action, name]
+                  properties:
+                    action: {type: string, enum: [stage, restore]}
+                    name: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
                 partitions: {type: integer, format: int64, minimum: 1, maximum: 1024, default: 1}
                 workerPods: {type: integer, format: int64, minimum: 1, maximum: 32}
                 reader: {type: string, enum: [wire, postgres], default: wire}
