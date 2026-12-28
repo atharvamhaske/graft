@@ -58,6 +58,20 @@ kubectl get graftmigrations -w
 
 If a Job exhausts its retries before publication, the operator stops the unfinished peer and reports Failed. Inspect `status.message` and the failed Job logs with `kubectl logs -l job-name=<job-name> --prefix`. Fix the cause and create a new resource with a new name and the same spec to resume. Deleting a migration removes its owned Jobs. PostgreSQL tables and checkpoints persist.
 
+## Lost acknowledgement after commit
+
+Use importer `2bc35f0` or newer. Each Job receives the migration UID as `GRAFT_RUN_ID`. A replacement pod for the same resource can acknowledge an already committed table even after the source changes. The [receipt checks and limitations](../README.md#resume-a-paused-snapshot) apply to these retries. A new resource has a different UID and cannot claim that publication. Jobs created before upgrading retain their original environment.
+
+Jobs use `restartPolicy: Never` and bounded Kubernetes backoff. Failed pods remain available for logs. If the retry budget runs out, inspect the receipt before deciding whether to resume. The following read-only example uses psql with a target name.
+
+```sql
+\set target orders_managed
+SELECT target, run_id, expected, relation::regclass
+FROM public.graft_completions WHERE target = :'target';
+```
+
+Compare the run ID with `kubectl get graftmigration orders -o jsonpath='{.metadata.uid}'`. Keep the published table and completion record intact. A missing receipt alone does not prove a rollback.
+
 ## JSONPlaceholder evaluation
 
 The [fixture](testdata/jsonplaceholder.json) contains the users and todos from [typicode's pinned data.json](https://github.com/typicode/jsonplaceholder/blob/7ae4432ac3f60e7226a899c25e04826207d07098/data.json) under the [MIT license](testdata/JSONPlaceholder.LICENSE). Each source document retains its original fields and uses the integer `id` as BSON int32 `_id`.

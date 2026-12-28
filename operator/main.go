@@ -232,6 +232,7 @@ func workerJob(m *unstructured.Unstructured, name, image, role string) (*unstruc
 		return nil, fmt.Errorf("reader must be wire or, for online copies, postgres")
 	}
 	env := []core.EnvVar{
+		{Name: "GRAFT_RUN_ID", Value: string(m.GetUID())},
 		{Name: "GRAFT_READER", Value: spec.Reader},
 		{Name: "GRAFT_PARTITIONS", Value: strconv.FormatInt(spec.Partitions, 10)},
 		{Name: "GRAFT_BATCH_ROWS", Value: strconv.FormatInt(spec.BatchRows, 10)},

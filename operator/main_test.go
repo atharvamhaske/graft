@@ -95,6 +95,7 @@ func TestWorkerSettings(t *testing.T) {
 			spec["workers"] = int64(4)
 		}
 		m := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
+		m.SetUID("same-run")
 		obj, err := workerJob(m, "job", "worker:test", "")
 		if err != nil {
 			t.Fatal(err)
@@ -106,6 +107,9 @@ func TestWorkerSettings(t *testing.T) {
 		env := map[string]core.EnvVar{}
 		for _, v := range job.Spec.Template.Spec.Containers[0].Env {
 			env[v.Name] = v
+		}
+		if env["GRAFT_RUN_ID"].Value != "same-run" {
+			t.Fatal("missing migration UID")
 		}
 		if env["GRAFT_PARTITIONS"].Value != "1" {
 			t.Fatal("expected ordinary table by default")
@@ -182,6 +186,9 @@ func TestDistributedJobs(t *testing.T) {
 					t.Fatal(err)
 				}
 				env := job.Spec.Template.Spec.Containers[0].Env
+				if !slices.Contains(env, core.EnvVar{Name: "GRAFT_RUN_ID", Value: "123"}) {
+					t.Fatalf("missing run identity on %s", role)
+				}
 				if !slices.Contains(env, core.EnvVar{Name: "GRAFT_PARTITIONS", Value: "64"}) {
 					t.Fatalf("missing partition count on %s", role)
 				}
