@@ -5,7 +5,7 @@
 
 [Quickstart](docs/lab.md) · [Migration guide](docs/migrations.md) · [Dashboard routes](#dashboard-routes) · [Kubernetes](operator/README.md) · [Benchmarks](#performance)
 
-Graft copies one FerretDB collection into a new PostgreSQL table. It keeps the original BSON and a JSON copy. You choose which fields get SQL columns. Graft checks every row before the table appears.
+Graft copies one FerretDB collection into a new PostgreSQL table. It keeps the original BSON and a JSON copy. You choose which fields get SQL columns. Direct copies and S3 restores check every row before the table appears.
 
 <details>
 <summary>How data moves from FerretDB to PostgreSQL</summary>
@@ -37,6 +37,7 @@ With Tilt running, use the same kubeconfig and run `go run ./cmd/dashboard`. Ope
 | Path | When to use it |
 |---|---|
 | [FerretDB → PostgreSQL](docs/migrations.md#run-the-cli) | Both databases are reachable. Pause writes until verification finishes. |
+| [FerretDB → SQL file](docs/migrations.md#export-a-postgresql-script) | Move a paused collection with a script you can inspect and load with `psql`. |
 | [FerretDB → S3](docs/migrations.md#s3-snapshots) | Stage a snapshot while writes are paused. |
 | [S3 → PostgreSQL](docs/dashboard.md#restore-a-snapshot) | Restore a completed snapshot into a new table without connecting to FerretDB. |
 

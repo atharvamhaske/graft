@@ -39,6 +39,29 @@ After the example finishes, query the mapped columns.
 SELECT customer, sum(qty) FROM public.orders_import WHERE paid GROUP BY customer;
 ```
 
+## Export a PostgreSQL script
+
+Set `FERRETDB_URI` and pause writes until the export succeeds. The source host needs no PostgreSQL destination credentials. Run in an empty private directory with the Graft binary on your path.
+
+```sh
+(
+  set -eC
+  umask 077
+  graft --export-sql shop orders orders_import customer:text qty:bigint paid:boolean > orders.sql
+  shasum -a 256 orders.sql > orders.sql.sha256
+)
+```
+
+Move the finished script and checksum securely. The file contains the original data and executable SQL. Only run scripts you trust. On the destination host, configure the usual PostgreSQL connection variables and run both commands together.
+
+```sh
+shasum -a 256 -c orders.sql.sha256 && psql -X -f orders.sql
+```
+
+The script checks WAL settings, creates a new table in `public`, streams rows through `COPY` and checks the row count before commit. The PostgreSQL role needs permission to create tables in `public` and temporary tables in the database. A duplicate ID, existing table or wrong count aborts the transaction. A truncated file can end before `COMMIT` without a client error, so check the checksum before loading.
+
+This is a point-in-time collection export. It does not read a MongoDB oplog, resume partial imports or compare each loaded row against the source. If the export fails, discard the partial file and start again. Use [S3 snapshots](#s3-snapshots) for restartable transfers across networks.
+
 ## S3 snapshots
 
 Use this CLI path when FerretDB and PostgreSQL cannot connect at the same time. Choose a new prefix in an existing private bucket. Configure AWS SDK credentials and region on each host. For an S3-compatible service, set `GRAFT_S3_ENDPOINT` to its HTTPS URL. HTTP is allowed on loopback for local testing.
