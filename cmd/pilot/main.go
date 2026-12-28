@@ -26,9 +26,12 @@ func main() {
 
 func execute(ctx context.Context) (err error) {
 	if len(os.Args) != 2 {
-		return errors.New("usage: pilot local|sprite")
+		return errors.New("usage: pilot local|sprite|serve")
 	}
 	mode := os.Args[1]
+	if mode == "serve" {
+		return serve(ctx)
+	}
 	runID := strings.ToLower(rand.Text()[:16])
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
