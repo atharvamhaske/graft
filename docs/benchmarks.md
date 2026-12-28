@@ -144,6 +144,12 @@ Run `go test -run '^$' -bench '^BenchmarkDocumentRow' -benchmem -count=3`. Each 
 | Sequential | 1,160 | 862,000 | 910.12 | 3,114 | 29 |
 | Parallel (10 logical CPUs) | 804.6 | 1,243,000 | 1,312.49 | 3,115 | 29 |
 
+## Distributed worker recovery
+
+With the [disposable test databases](#checks), run `go test -race -count=1 -run '^TestDistributedResume$' .`. The test installs a trigger on its staging table that terminates the inserting session during the second batch. It checks that only the first three rows and their checkpoint survived, then hands the range to another worker. Run with and without `GRAFT_TEST_SOURCE_PG` to cover both readers.
+
+In a separate CLI run, two workers copied 60,000 orders across eight ranges into four partitions. After publication we stopped FerretDB and its PostgreSQL backend. A replacement worker with the original run ID acknowledged the receipt and copied zero rows. A different run ID failed. The independent checker matched all 60,000 rows.
+
 ## One million orders on kind
 
 In a fresh [Tilt lab](lab.md), use the lab kubeconfig and keep source writes paused. Run from the repository root. The seeder checks existing rows before adding missing batches. It refuses a different fixture.

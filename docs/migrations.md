@@ -147,6 +147,7 @@ If the process dies after commit, the publisher checks the run ID, signature, ta
 |---|---|
 | Paused copy with the same run ID | Keep the same `FERRETDB_URI` for the signature. The publisher can confirm the receipt while FerretDB is offline. |
 | Online copy with the same run ID | The publisher needs the source PostgreSQL backend to check and remove capture objects. It skips the FerretDB wire connection and source recount. |
+| Distributed worker with the same run ID | After publication a replacement worker checks the destination receipt without contacting either source service. Keep both connection settings unchanged. The coordinator remains responsible for verification and online cleanup. |
 | Copy without a run ID | Graft reads the source again to verify the table. Keep writes paused. |
 
 These shortcuts apply only to a published table. An unfinished copy still needs the source. S3 restores always recheck the snapshot.
@@ -171,7 +172,7 @@ Each worker commits a batch with its own range checkpoint. For parallel progress
 
 ## Distributed copy
 
-Run one coordinator and one or more worker processes with identical arguments, connection URLs, reader and range count. Set `GRAFT_WORKERS` to the total number of ranges, between 2 and 32. Each worker claims one unfinished range at a time. The number of worker processes can change during recovery.
+Run one coordinator and one or more worker processes with identical arguments, connection URLs, reader and range count. Set `GRAFT_WORKERS` to the total number of ranges, between 2 and 32. Each worker claims one unfinished range at a time. The number of worker processes can change during recovery. If you set `GRAFT_RUN_ID`, use the same value on every process. A worker with a missing or different ID cannot acknowledge that publication.
 
 ```sh
 export GRAFT_BATCH_ROWS=2000 GRAFT_WORKERS=12
