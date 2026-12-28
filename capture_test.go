@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -29,7 +30,7 @@ func TestCapture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := startCapture(ctx, url, "graft_test", name, cfg.User)
+	c, err := startCapture(ctx, url, "graft_test", name, cfg.User, "", captureStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,5 +66,75 @@ func TestCapture(t *testing.T) {
 	var ok bool
 	if err := conn.QueryRow(ctx, "SELECT count(*)=3 AND sum(qty)=14 FROM "+table.Sanitize()).Scan(&ok); err != nil || !ok {
 		t.Fatalf("replay: %v", err)
+	}
+}
+
+func TestResumeCapture(t *testing.T) {
+	url := os.Getenv("GRAFT_TEST_SOURCE_PG")
+	if url == "" {
+		t.Skip("set GRAFT_TEST_SOURCE_PG for PostgreSQL-backed FerretDB")
+	}
+	coll, conn := integrationSource(t)
+	ctx, name := t.Context(), coll.Name()
+	t.Setenv("GRAFT_SOURCE_PG", url)
+	t.Setenv("GRAFT_BATCH_ROWS", "2")
+	run := func() (int64, int64, error) { return migrate(ctx, "graft_test", name, name, "qty:bigint") }
+	if _, err := coll.InsertMany(ctx, []any{bson.M{"_id": 1, "qty": 10}, bson.M{"_id": 2, "qty": 20}, bson.M{"_id": 3, "qty": "invalid"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(); err == nil {
+		t.Fatal("expected third row to fail")
+	}
+	var copied int64
+	if err := conn.QueryRow(ctx, "SELECT copied FROM public.graft_checkpoints WHERE target=$1", name).Scan(&copied); err != nil || copied != 2 {
+		t.Fatalf("checkpoint %d: %v", copied, err)
+	}
+	source, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close(ctx)
+	var physical, trigger string
+	if err := source.QueryRow(ctx, `SELECT m._jsonb->>'table', t.tgname
+ FROM graft_test._ferretdb_database_metadata m JOIN pg_trigger t
+ ON t.tgrelid=to_regclass(format('graft_test.%I',m._jsonb->>'table'))
+ WHERE m._jsonb->>'_id'=$1 AND starts_with(t.tgname,'graft_changes_')`, name).Scan(&physical, &trigger); err != nil {
+		t.Fatal(err)
+	}
+	alter := "ALTER TABLE " + pgx.Identifier{"graft_test", physical}.Sanitize()
+	quoted := pgx.Identifier{trigger}.Sanitize()
+	if _, err := source.Exec(ctx, alter+" DISABLE TRIGGER "+quoted); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(); err == nil || !strings.Contains(err.Error(), "inconsistent capture") {
+		t.Fatalf("disabled trigger: %v", err)
+	}
+	if _, err := source.Exec(ctx, alter+" ENABLE TRIGGER "+quoted); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := coll.DeleteOne(ctx, bson.M{"_id": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := coll.UpdateMany(ctx, bson.M{}, bson.M{"$set": bson.M{"qty": 50}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := coll.InsertMany(ctx, []any{bson.M{"_id": 0, "qty": 5}, bson.M{"_id": 4, "qty": 7}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(); err != nil {
+		t.Fatal(err)
+	}
+	table := pgx.Identifier{"public", name}.Sanitize()
+	defer conn.Exec(ctx, "DROP TABLE "+table)
+	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	var ok bool
+	if err := conn.QueryRow(ctx, "SELECT count(*)=4 AND sum(qty)=112 FROM "+table).Scan(&ok); err != nil || !ok {
+		t.Fatalf("incorrect replay: %v", err)
+	}
+	if err := source.QueryRow(ctx, "SELECT to_regclass($1) IS NULL AND to_regprocedure($2) IS NULL AND NOT EXISTS(SELECT FROM pg_trigger WHERE tgname=$3)", "public."+trigger, "public."+trigger+"()", trigger).Scan(&ok); err != nil || !ok {
+		t.Fatalf("cleanup: %v", err)
+	}
+	if n, _, err := run(); err != nil || n != 0 {
+		t.Fatalf("completed retry: %d rows, %v", n, err)
 	}
 }

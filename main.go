@@ -52,10 +52,10 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		}
 	}
 	liveURL := os.Getenv("GRAFT_SOURCE_PG")
-	if liveURL != "" && batch > 0 {
-		return 0, 0, fmt.Errorf("GRAFT_SOURCE_PG requires a single transaction, unset GRAFT_BATCH_ROWS")
-	}
 	clientOptions := options.Client().ApplyURI(os.Getenv("FERRETDB_URI"))
+	if liveURL != "" && (clientOptions.Auth == nil || clientOptions.Auth.Username == "") {
+		return 0, 0, fmt.Errorf("live capture requires the FerretDB backend role in FERRETDB_URI")
+	}
 	client, err := mongo.Connect(clientOptions)
 	if err != nil {
 		return 0, 0, err
@@ -91,9 +91,17 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	find := options.Find()
 	var copied int64
 	var idKind bson.Type
+	var durableID string
 	if batch > 0 {
-		signature := sha256.Sum256([]byte(strings.Join(append([]string{os.Getenv("FERRETDB_URI"), db, collection}, specs...), "\x00")))
-		stage, n, key, err := checkpoint(ctx, conn, name, schema, signature[:], expected)
+		parts := append([]string{os.Getenv("FERRETDB_URI"), db, collection}, specs...)
+		if liveURL != "" {
+			parts = append(parts, "live", liveURL, os.Getenv("DATABASE_URL"), name)
+		}
+		signature := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+		if liveURL != "" {
+			durableID = fmt.Sprintf("%x", signature[:16])
+		}
+		stage, n, key, err := checkpoint(ctx, conn, name, schema, signature[:], expected, liveURL != "")
 		if err != nil {
 			return 0, 0, err
 		}
@@ -101,6 +109,13 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 				return verify(ctx, tx, table, coll, cols, expected, signature[:])
 			})
+			if err == nil && durableID != "" {
+				cleanup, e := startCapture(ctx, liveURL, db, collection, clientOptions.Auth.Username, durableID, captureCleanup)
+				if e != nil {
+					return 0, 0, e
+				}
+				err = cleanup.close()
+			}
 			if err == nil {
 				log.Printf("verified previously published table %q (%d rows)", name, expected)
 			}
@@ -114,14 +129,18 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	}
 	var changes *capture
 	if liveURL != "" {
-		if clientOptions.Auth == nil || clientOptions.Auth.Username == "" {
-			return 0, 0, fmt.Errorf("live capture requires the FerretDB backend role in FERRETDB_URI")
+		mode := captureStart
+		if copied > 0 {
+			mode = captureResume
 		}
-		changes, err = startCapture(ctx, liveURL, db, collection, clientOptions.Auth.Username)
+		changes, err = startCapture(ctx, liveURL, db, collection, clientOptions.Auth.Username, durableID, mode)
 		if err != nil {
 			return 0, 0, err
 		}
 		defer func() {
+			if changes == nil {
+				return
+			}
 			if err := changes.close(); err != nil {
 				log.Printf("capture cleanup failed for %s: %v", changes.journal, err)
 			}
@@ -179,7 +198,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 				return err
 			}
 			count += n
-			if changes != nil {
+			if changes != nil && done {
 				if err := changes.reconcile(ctx, tx, table, coll, fields, cols); err != nil {
 					return err
 				}
@@ -187,7 +206,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 				if err != nil {
 					return err
 				}
-			} else if copied+count > expected || (done && copied+count != expected) {
+			} else if changes == nil && (copied+count > expected || (done && copied+count != expected)) {
 				return fmt.Errorf("copied %d rows, expected %d", copied+count, expected)
 			}
 			if done {
@@ -195,13 +214,16 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 					return fmt.Errorf("verification failed: %w", err)
 				}
 				if changes != nil {
-					count = expected
+					if batch == 0 {
+						count = expected
+					}
 					// Fail if the source session lost the cutover lock during verification.
-					_, err := changes.lock.Exec(ctx, "SELECT 1")
-					return err
+					if _, err := changes.lock.Exec(ctx, "SELECT 1"); err != nil {
+						return err
+					}
 				}
 				if batch > 0 {
-					return publish(ctx, tx, table, name)
+					return publish(ctx, tx, table, name, expected)
 				}
 				return nil
 			}
@@ -216,6 +238,14 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		})
 		if err != nil {
 			return 0, 0, err
+		}
+	}
+	if changes != nil {
+		changes.keep = false
+		err := changes.close()
+		changes = nil
+		if err != nil {
+			return count, size, fmt.Errorf("destination published but capture cleanup failed: %w", err)
 		}
 	}
 	return count, size, nil
@@ -312,7 +342,7 @@ func (c column) convert(v bson.RawValue) (any, error) {
 	return nil, fmt.Errorf("field %q: cannot map BSON %s to %s", c.name, v.Type, c.sqlType)
 }
 
-func checkpoint(ctx context.Context, conn *pgx.Conn, name, schema string, signature []byte, expected int64) (pgx.Identifier, int64, bson.RawValue, error) {
+func checkpoint(ctx context.Context, conn *pgx.Conn, name, schema string, signature []byte, expected int64, live bool) (pgx.Identifier, int64, bson.RawValue, error) {
 	var stage string
 	var copied int64
 	var last bson.RawValue
@@ -339,8 +369,8 @@ func checkpoint(ctx context.Context, conn *pgx.Conn, name, schema string, signat
 		}
 		var key []byte
 		var matches bool
-		err = tx.QueryRow(ctx, `SELECT stage,copied,last_id,signature=$2 AND expected=$3
- FROM public.graft_checkpoints WHERE target=$1`, name, signature, expected).Scan(&stage, &copied, &key, &matches)
+		err = tx.QueryRow(ctx, `SELECT stage,copied,last_id,signature=$2 AND (expected=$3 OR $4)
+ FROM public.graft_checkpoints WHERE target=$1`, name, signature, expected, live).Scan(&stage, &copied, &key, &matches)
 		if err == pgx.ErrNoRows {
 			stage = "graft_stage_" + bson.NewObjectID().Hex()
 			if _, err = tx.Exec(ctx, "CREATE TABLE "+pgx.Identifier{"public", stage}.Sanitize()+schema); err != nil {
@@ -483,16 +513,16 @@ func verifyRows(rows pgx.Rows, pending map[string][]any, cols []column) error {
 	return nil
 }
 
-func publish(ctx context.Context, tx pgx.Tx, table pgx.Identifier, name string) error {
+func publish(ctx context.Context, tx pgx.Tx, table pgx.Identifier, name string, expected int64) error {
 	if _, err := tx.Exec(ctx, "ALTER TABLE "+table.Sanitize()+" RENAME TO "+pgx.Identifier{name}.Sanitize()); err != nil {
 		return err
 	}
 	tag, err := tx.Exec(ctx, `WITH published AS (
  DELETE FROM public.graft_checkpoints WHERE target=$1 AND stage=$2
- RETURNING target,signature,expected)
+ RETURNING target,signature)
  INSERT INTO public.graft_completions(target,relation,signature,expected)
- SELECT target,to_regclass($3),signature,expected FROM published
- ON CONFLICT (target) DO UPDATE SET relation=excluded.relation,signature=excluded.signature,expected=excluded.expected`, name, table[1], pgx.Identifier{"public", name}.Sanitize())
+ SELECT target,to_regclass($3),signature,$4 FROM published
+ ON CONFLICT (target) DO UPDATE SET relation=excluded.relation,signature=excluded.signature,expected=excluded.expected`, name, table[1], pgx.Identifier{"public", name}.Sanitize(), expected)
 	if err == nil && tag.RowsAffected() != 1 {
 		return fmt.Errorf("missing publication checkpoint for %q", name)
 	}

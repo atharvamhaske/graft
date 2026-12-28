@@ -36,18 +36,21 @@ If a retry finds the published table, Graft checks its PostgreSQL object ID, mig
 
 ## Experimental online copy
 
-For FerretDB 1.24 with the PostgreSQL backend, set `GRAFT_SOURCE_PG` to the direct connection URL for the same source database. Use a dedicated connection and the same PostgreSQL role for Graft and all writers. That role needs permission to create tables in public, temporary functions and a trigger on the collection. Test on a disposable copy first. This mode depends on the 1.24 storage layout.
+For FerretDB 1.24 with the PostgreSQL backend, set `GRAFT_SOURCE_PG` to the direct connection URL for the same source database. Use a dedicated connection and the same PostgreSQL role for Graft and all writers. That role needs permission to create tables and functions in public, temporary functions and a trigger on the collection. Test on a disposable copy first. This mode depends on the 1.24 storage layout.
 
 ```sh
-unset GRAFT_BATCH_ROWS
-go run . shop orders orders_import customer:text qty:bigint
+GRAFT_BATCH_ROWS=2000 go run . shop orders orders_import customer:text qty:bigint
 ```
 
 Graft installs a trigger that journals changed IDs in the source database. Inserts, updates and deletes incur an extra write and can fail if the journal cannot be written. Keep the collection and its schema intact. Changed IDs must be int32, int64, string or ObjectID.
 
-During final reconciliation and full verification a PostgreSQL SHARE lock blocks writes to the source collection. The result is a point-in-time copy. Writes queued behind the lock can commit after it releases and are outside the copy. Stop application writes before cutover if switching databases. This mode uses one destination transaction and has no continuous replication or resume support.
+During final reconciliation and full verification a PostgreSQL SHARE lock blocks writes to the source collection. The result is a point-in-time copy. Writes queued behind the lock can commit after it releases and are outside the copy. Stop application writes before cutover if switching databases.
 
-Normal cleanup removes the trigger and journal. After a hard kill, confirm the source session and trigger are gone before removing its orphaned `public.graft_changes_<id>` journal. Restart with a fresh copy. Set `GRAFT_TEST_SOURCE_PG` alongside the test connection variables to exercise capture against a disposable PostgreSQL-backed source.
+With `GRAFT_BATCH_ROWS`, use a single ID type. The trigger, function and journal persist across failures and keep recording writes while Graft is offline. Monitor source disk use. Resume with the same three connection URLs, target and mappings. Graft resumes the scan after the checkpoint, replays changed IDs including those below the checkpoint, then verifies the final count and contents. The reported rows and bytes cover the current scan only.
+
+Successful publication removes the capture objects. If cleanup fails, rerun while the source still matches the published copy. Never disable or delete capture objects during a migration. An abandoned migration keeps journaling until its trigger, function and table are removed.
+
+Without `GRAFT_BATCH_ROWS`, the copy uses one transaction and a session-scoped trigger. After a hard kill, confirm the session and trigger are gone before removing the orphaned `public.graft_changes_<id>` journal and restarting. Set `GRAFT_TEST_SOURCE_PG` alongside the test connection variables to exercise capture against a disposable PostgreSQL-backed source.
 
 ## Checks
 

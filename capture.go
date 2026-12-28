@@ -11,19 +11,36 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
+type captureMode int
+
+const (
+	captureStart captureMode = iota
+	captureResume
+	captureCleanup
+)
+
 type capture struct {
 	conn                     *pgx.Conn
 	source, journal, trigger string
 	lock                     pgx.Tx
+	function                 string
+	keep                     bool
 }
 
-func startCapture(ctx context.Context, url, db, collection, role string) (*capture, error) {
+func startCapture(ctx context.Context, url, db, collection, role, durableID string, mode captureMode) (*capture, error) {
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		return nil, err
 	}
 	name := "graft_changes_" + bson.NewObjectID().Hex()
-	c := &capture{conn: conn, journal: pgx.Identifier{"public", name}.Sanitize(), trigger: pgx.Identifier{name}.Sanitize()}
+	if durableID != "" {
+		name = "graft_changes_" + durableID
+	}
+	c := &capture{conn: conn, journal: pgx.Identifier{"public", name}.Sanitize(), trigger: pgx.Identifier{name}.Sanitize(), function: "pg_temp.graft_changed"}
+	if durableID != "" {
+		c.function = c.journal
+		c.keep = mode != captureCleanup
+	}
 	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 		var sameRole bool
 		if err := tx.QueryRow(ctx, "SELECT current_user::text=$1", role).Scan(&sameRole); err != nil {
@@ -38,9 +55,27 @@ func startCapture(ctx context.Context, url, db, collection, role string) (*captu
 			return fmt.Errorf("resolve FerretDB collection: %w", err)
 		}
 		c.source = pgx.Identifier{db, physical}.Sanitize()
-		// A session-local function removes its dependent trigger on disconnect.
+		if durableID != "" {
+			var present, active bool
+			err := tx.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL, EXISTS (
+ SELECT FROM pg_trigger WHERE tgrelid=to_regclass($2) AND tgname=$3
+ AND tgfoid=to_regprocedure($4) AND tgenabled IN ('O','A'))`, c.journal, c.source, name, c.function+"()").Scan(&present, &active)
+			if err != nil {
+				return err
+			}
+			if mode == captureCleanup && !present && !active {
+				c.keep = true
+				return nil
+			}
+			if present && active {
+				return nil
+			}
+			if present || active || mode != captureStart {
+				return fmt.Errorf("missing or inconsistent capture %s", c.journal)
+			}
+		}
 		_, err := tx.Exec(ctx, `CREATE TABLE `+c.journal+` (kind text, value text);
- CREATE FUNCTION pg_temp.graft_changed() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+ CREATE FUNCTION `+c.function+`() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
  DECLARE doc jsonb;
  BEGIN
  IF TG_OP='DELETE' THEN doc:=OLD._jsonb; ELSE doc:=NEW._jsonb; END IF;
@@ -48,7 +83,7 @@ func startCapture(ctx context.Context, url, db, collection, role string) (*captu
  RETURN NULL;
  END $$;
  CREATE TRIGGER `+c.trigger+` AFTER INSERT OR UPDATE OR DELETE ON `+c.source+`
- FOR EACH ROW EXECUTE FUNCTION pg_temp.graft_changed()`)
+ FOR EACH ROW EXECUTE FUNCTION `+c.function+`()`)
 		return err
 	})
 	if err != nil {
@@ -67,7 +102,10 @@ func (c *capture) close() error {
 			return err
 		}
 	}
-	_, err := c.conn.Exec(ctx, "DROP TRIGGER IF EXISTS "+c.trigger+" ON "+c.source+"; DROP TABLE "+c.journal)
+	if c.keep {
+		return nil
+	}
+	_, err := c.conn.Exec(ctx, "DROP TRIGGER IF EXISTS "+c.trigger+" ON "+c.source+"; DROP FUNCTION "+c.function+"(); DROP TABLE "+c.journal)
 	return err
 }
 
