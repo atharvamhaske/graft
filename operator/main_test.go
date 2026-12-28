@@ -107,6 +107,9 @@ func TestWorkerSettings(t *testing.T) {
 		for _, v := range job.Spec.Template.Spec.Containers[0].Env {
 			env[v.Name] = v
 		}
+		if env["GRAFT_PARTITIONS"].Value != "1" {
+			t.Fatal("expected ordinary table by default")
+		}
 		if env["GRAFT_BATCH_ROWS"].Value != "50" {
 			t.Fatal("lost batch size")
 		}
@@ -150,7 +153,7 @@ func TestDistributedJobs(t *testing.T) {
 			m := &unstructured.Unstructured{Object: map[string]any{
 				"apiVersion": "graft.atharvamhaske.dev/v1alpha1", "kind": "GraftMigration",
 				"metadata": map[string]any{"namespace": "lab", "name": "orders", "uid": "123"},
-				"spec":     map[string]any{"database": "shop", "collection": "orders", "table": "orders_copy", "batchRows": int64(100), "workers": int64(12), "workerPods": int64(3)},
+				"spec":     map[string]any{"database": "shop", "collection": "orders", "table": "orders_copy", "batchRows": int64(100), "workers": int64(12), "workerPods": int64(3), "partitions": int64(64)},
 			}}
 			s := new(store)
 			c := controller{resources: s, jobs: s, image: "worker:test"}
@@ -179,6 +182,9 @@ func TestDistributedJobs(t *testing.T) {
 					t.Fatal(err)
 				}
 				env := job.Spec.Template.Spec.Containers[0].Env
+				if !slices.Contains(env, core.EnvVar{Name: "GRAFT_PARTITIONS", Value: "64"}) {
+					t.Fatalf("missing partition count on %s", role)
+				}
 				if !slices.Contains(env, core.EnvVar{Name: "GRAFT_ROLE", Value: role}) {
 					t.Fatalf("missing %s role", role)
 				}
@@ -229,5 +235,14 @@ func TestForeignWorkerJob(t *testing.T) {
 	c := controller{resources: s, jobs: s, image: "worker:test"}
 	if err := c.reconcile(t.Context(), m); err == nil || s.created != 0 || s.updates != 0 || len(s.jobs) != 1 {
 		t.Fatalf("foreign Job changed migration: %v", err)
+	}
+}
+
+func TestInvalidPartitionCount(t *testing.T) {
+	for _, n := range []int64{-1, 0, 1025} {
+		m := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"partitions": n}}}
+		if _, err := workerJob(m, "job", "worker:test", ""); err == nil {
+			t.Fatalf("accepted %d partitions", n)
+		}
 	}
 }

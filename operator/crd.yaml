@@ -35,6 +35,7 @@ spec:
                 - rule: "!has(self.workerPods) || (self.workers >= 2 && self.workerPods <= self.workers)"
                   message: Distributed copies need at least two ranges and at most one pod per range
               properties:
+                partitions: {type: integer, format: int64, minimum: 1, maximum: 1024, default: 1}
                 workerPods: {type: integer, format: int64, minimum: 1, maximum: 32}
                 reader: {type: string, enum: [wire, postgres], default: wire}
                 database: {type: string, minLength: 1, maxLength: 63}

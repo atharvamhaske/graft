@@ -32,6 +32,10 @@ Kubernetes prefers to spread workers of the same migration across hostnames. Thi
 
 The coordinator Job in `status.jobName` plans ranges, verifies and publishes. The parallel Job in `status.workerJobName` claims ranges using PostgreSQL session locks. A disconnected worker releases its range for another pod to resume. The worker Job shares a retry budget of twice the requested pod count. The coordinator retains two retries. Worker completion alone cannot mark a migration successful.
 
+## Destination storage
+
+Set `spec.partitions` to 2 through 1,024 for a [hash-partitioned PostgreSQL target](../README.md#partitioned-destination). The default of 1 creates an ordinary table. Keep this setting fixed across retries. It controls destination storage independently of source ranges and pod count. Use an importer built from `4768936` or later.
+
 ## Online capture
 
 For PostgreSQL-backed FerretDB 1.24 only, review the [source permissions and cutover limits](../README.md#experimental-online-copy). Add `GRAFT_SOURCE_PG` to the same Secret with a direct URL for the source backend. Set these fields under `spec` to enable parallel online copying.

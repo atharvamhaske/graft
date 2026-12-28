@@ -34,6 +34,7 @@ type migrationSpec struct {
 	Collection string   `json:"collection"`
 	Table      string   `json:"table"`
 	Mappings   []string `json:"mappings"`
+	Partitions int64    `json:"partitions"`
 	BatchRows  int64    `json:"batchRows"`
 	WorkerPods int64    `json:"workerPods,omitempty"`
 	Workers    int64    `json:"workers"`
@@ -215,6 +216,12 @@ func workerJob(m *unstructured.Unstructured, name, image, role string) (*unstruc
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(fields, &spec); err != nil {
 		return nil, err
 	}
+	if _, ok := fields["partitions"]; !ok {
+		spec.Partitions = 1
+	}
+	if spec.Partitions < 1 || spec.Partitions > 1024 {
+		return nil, fmt.Errorf("partitions must be between 1 and 1024")
+	}
 	if spec.Workers == 0 {
 		spec.Workers = 1
 	}
@@ -226,6 +233,7 @@ func workerJob(m *unstructured.Unstructured, name, image, role string) (*unstruc
 	}
 	env := []core.EnvVar{
 		{Name: "GRAFT_READER", Value: spec.Reader},
+		{Name: "GRAFT_PARTITIONS", Value: strconv.FormatInt(spec.Partitions, 10)},
 		{Name: "GRAFT_BATCH_ROWS", Value: strconv.FormatInt(spec.BatchRows, 10)},
 		{Name: "GRAFT_WORKERS", Value: strconv.FormatInt(spec.Workers, 10)},
 	}
