@@ -21,21 +21,14 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
+const streamRowBytes = 1024
+const streamRowsPerChunk = snapshotChunk / streamRowBytes
+
+var streamBytes = flag.Int64("graft.snapshot-bytes", 0, "exact BSON bytes to stream, in multiples of 1024")
 var streamGiB = flag.Int64("graft.snapshot-gib", 0, "GiB of generated BSON for the loopback snapshot test")
 
-// Regenerate each object from its key so disk and RAM do not grow with the dataset.
-func TestSnapshotStream(t *testing.T) {
-	if *streamGiB == 0 {
-		t.Skip("set -graft.snapshot-gib to run the snapshot stream")
-	}
-	const rowBytes = 1024
-	const perChunk = snapshotChunk / rowBytes
-	const rowsPerGiB = (1 << 30) / rowBytes
-	if *streamGiB < 0 || *streamGiB > (1<<63-1)/rowsPerGiB {
-		t.Fatal("invalid snapshot size")
-	}
-	rows := *streamGiB * rowsPerGiB
-	chunks := rows / perChunk
+func streamDocument(t *testing.T) bson.Raw {
+	t.Helper()
 	document := func(size int) bson.Raw {
 		raw, err := bson.Marshal(bson.D{{Key: "_id", Value: int64(0)}, {Key: "payload", Value: make([]byte, size)}})
 		if err != nil {
@@ -43,7 +36,34 @@ func TestSnapshotStream(t *testing.T) {
 		}
 		return raw
 	}
-	template := document(rowBytes - len(document(0)))
+	return document(streamRowBytes - len(document(0)))
+}
+
+func streamObject(template bson.Raw, rows, i int64) []byte {
+	first := i * streamRowsPerChunk
+	n := min(streamRowsPerChunk, rows-first)
+	data := make([]byte, n*streamRowBytes+sha256.Size)
+	for j := range n {
+		doc := bson.Raw(data[j*streamRowBytes : (j+1)*streamRowBytes])
+		copy(doc, template)
+		binary.LittleEndian.PutUint64(doc.Lookup("_id").Value, uint64(first+j))
+	}
+	sum := sha256.Sum256(data[:n*streamRowBytes])
+	copy(data[n*streamRowBytes:], sum[:])
+	return data
+}
+
+// Regenerate each object from its key so disk and RAM do not grow with the dataset.
+func TestSnapshotStream(t *testing.T) {
+	if *streamGiB == 0 && *streamBytes == 0 {
+		t.Skip("set -graft.snapshot-gib or -graft.snapshot-bytes")
+	}
+	if *streamGiB < 0 || *streamGiB > (1<<63-1)>>30 || *streamBytes < 0 || *streamBytes%streamRowBytes != 0 || (*streamBytes != 0 && *streamGiB != 0) {
+		t.Fatal("choose one positive size in GiB or a multiple of 1024 bytes")
+	}
+	rows := max(*streamGiB<<30, *streamBytes) / streamRowBytes
+	chunks := (rows-1)/streamRowsPerChunk + 1
+	template := streamDocument(t)
 	var uploaded atomic.Int64
 	var published atomic.Pointer[manifest]
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -71,14 +91,7 @@ func TestSnapshotStream(t *testing.T) {
 			}
 			return
 		}
-		data := make([]byte, snapshotChunk+sha256.Size)
-		for j := range perChunk {
-			doc := bson.Raw(data[j*rowBytes : (j+1)*rowBytes])
-			copy(doc, template)
-			binary.LittleEndian.PutUint64(doc.Lookup("_id").Value, uint64(i*perChunk+int64(j)))
-		}
-		sum := sha256.Sum256(data[:snapshotChunk])
-		copy(data[snapshotChunk:], sum[:])
+		data := streamObject(template, rows, i)
 		checksum := sha256.Sum256(data)
 		if r.Method == http.MethodPut {
 			hash := sha256.New()
