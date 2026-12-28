@@ -33,6 +33,22 @@ func TestOplogRejectsPartialReplay(t *testing.T) {
 	}
 }
 
+func TestOplogRejectsMalformedDiff(t *testing.T) {
+	for _, diff := range []string{
+		`{"sx":{}}`, `{"sx":{"a":false,"u1":2}}`, `{"sx":{"a":true,"u01":2}}`,
+		`{"sx":{"a":true,"s0":{"u":{"n":1}},"u0":2}}`, `{"sx":{"a":true,"l":1,"u1":2}}`,
+		`{"sx":{"a":true,"u999999999":2}}`, `{"sx":{"d":{"bad":true}}}`,
+		`{"sx":{"u":{"x":1},"d":{"x":false}}}`, `{"u":{"x":1},"sx":{"u":{"k":1}}}`,
+		`{"s_id":{"u":{"k":1}}}`, `{"sx":{"u":{"bad\u0000key":1}}}`,
+	} {
+		input := `[{"op":"i","ns":"db.t","o":{"_id":1,"x":[]}},{"op":"u","ns":"db.t","o2":{"_id":1},"o":{"$v":2,"diff":` + diff + `}}]`
+		var out bytes.Buffer
+		if err := oplogSQL(t.Context(), strings.NewReader(input), &out); err == nil || strings.Contains(out.String(), "COMMIT;") {
+			t.Errorf("accepted %s", diff)
+		}
+	}
+}
+
 func TestOplogReplay(t *testing.T) {
 	dsn := os.Getenv("GRAFT_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -51,9 +67,10 @@ func TestOplogReplay(t *testing.T) {
 	name := "oplog_" + bson.NewObjectID().Hex()
 	defer conn.Exec(ctx, "DROP SCHEMA IF EXISTS "+name+" CASCADE")
 	const events = `[
-	{"ns":"db.orders","op":"i","o":{"_id":"a","customer":"O'Brien\n\\.\n","qty":9007199254740993,"paid":false,"items":[{"n":1}]}},
+	{"ns":"db.orders","op":"i","o":{"_id":"a","customer":"O'Brien\n\\.\n","qty":9007199254740993,"paid":false,"items":[{"n":1}],"box":{"keep":1,"old":2,"lines":[{"n":1,"sku":"a"}],"ids":[1,2,3]}}},
 	{"ns":"db.orders","op":"i","o":{"_id":"b","qty":2}},
-	{"ns":"db.orders","op":"u","o2":{"_id":"a"},"o":{"$v":2,"diff":{"u":{"paid":true},"d":{"items":false},"i":{"Qty":3}}}},
+	{"ns":"db.orders","op":"u","o2":{"_id":"a"},"o":{"$v":2,"diff":{"sbox":{"d":{"old":false},"i":{"x,y'":"O'Brien","blank":null},"slines":{"a":true,"s0":{"u":{"n":4}}},"sids":{"a":true,"l":2,"u0":7}},"u":{"paid":true},"d":{"items":false},"i":{"Qty":3}}}},
+	{"ns":"db.orders","op":"u","o2":{"_id":"a"},"o":{"$v":2,"diff":{"sbox":{"sids":{"a":true,"u4":9,"u5":10}}}}},
 	{"ns":"db.orders","op":"d","o":{"_id":"b"}}
 	]`
 	run := func(input string) error {
@@ -70,11 +87,22 @@ func TestOplogReplay(t *testing.T) {
 	if err := conn.QueryRow(ctx, "SELECT to_regnamespace($1) IS NULL", name).Scan(&hidden); err != nil || !hidden {
 		t.Fatalf("partial schema: %v", err)
 	}
+	for _, bad := range []string{
+		`{"sids":{"a":true,"l":8}}`, `{"smissing":{"u":{"field":1}}}`, `{"slines":{"u":{"field":1}}}`, `{"slines":{"a":true,"s1":{"u":{"n":2}}}}`,
+	} {
+		if err := run(strings.Replace(events, `{"sids":{"a":true,"u4":9,"u5":10}}`, bad, 1)); err == nil {
+			t.Fatalf("accepted incompatible path %s", bad)
+		}
+		if err := conn.QueryRow(ctx, "SELECT to_regnamespace($1) IS NULL", name).Scan(&hidden); err != nil || !hidden {
+			t.Fatalf("partial schema after %s: %v", bad, err)
+		}
+	}
 	if err := run(events); err != nil {
 		t.Fatal(err)
 	}
 	var ok bool
-	if err := conn.QueryRow(ctx, `SELECT count(*)=1 AND bool_and(_id='a' AND customer=$1 AND qty=9007199254740993 AND "Qty"=3 AND paid AND items IS NULL) FROM `+name+".orders", "O'Brien\n\\.\n").Scan(&ok); err != nil || !ok {
+	if err := conn.QueryRow(ctx, `SELECT count(*)=1 AND bool_and(_id='a' AND customer=$1 AND qty=9007199254740993 AND "Qty"=3 AND paid AND items IS NULL
+ AND box='{"keep":1,"lines":[{"n":4,"sku":"a"}],"ids":[7,2,null,null,9,10],"x,y''":"O''Brien","blank":null}'::jsonb) FROM `+name+".orders", "O'Brien\n\\.\n").Scan(&ok); err != nil || !ok {
 		t.Fatalf("incorrect replay: %v", err)
 	}
 	if err := run(events); err == nil {

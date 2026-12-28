@@ -120,48 +120,16 @@ func oplogValue(raw jsontext.Value) (kind, literal string, err error) {
 		if strings.IndexByte(text, 0) >= 0 {
 			return "", "", fmt.Errorf("PostgreSQL text cannot contain a zero byte")
 		}
-		return "text", "E'" + sqlEscape.Replace(text) + "'", nil
+		return "text", sqlText(text), nil
 	case '[', '{':
-		return "jsonb", "E'" + sqlEscape.Replace(string(raw)) + "'::jsonb", nil
+		return "jsonb", sqlText(string(raw)) + "::jsonb", nil
 	default:
 		return "", "", fmt.Errorf("missing value")
 	}
 }
 
-func (e oplogEntry) changes() (map[string]jsontext.Value, error) {
-	if len(e.Object) != 2 || string(e.Object["$v"]) != "2" {
-		return nil, fmt.Errorf("expected a version 2 update diff")
-	}
-	var diff map[string]map[string]jsontext.Value
-	if err := json.Unmarshal(e.Object["diff"], &diff); err != nil {
-		return nil, err
-	}
-	fields := make(map[string]jsontext.Value)
-	for op, values := range diff {
-		if op != "i" && op != "u" && op != "d" {
-			return nil, fmt.Errorf("unsupported diff %q", op)
-		}
-		for name, raw := range values {
-			if name == "_id" || fields[name] != nil {
-				return nil, fmt.Errorf("invalid or repeated update field %q", name)
-			}
-			if op == "d" {
-				if string(raw) != "false" {
-					return nil, fmt.Errorf("invalid unset for %q", name)
-				}
-				raw = jsontext.Value("null")
-			}
-			fields[name] = raw
-		}
-	}
-	if len(fields) == 0 {
-		return nil, fmt.Errorf("empty update")
-	}
-	return fields, nil
-}
-
 func (e oplogEntry) write(out *oplogWriter, tables map[string]*oplogTable) error {
-	var fields map[string]jsontext.Value
+	var fields, nested map[string]jsontext.Value
 	var id jsontext.Value
 	switch e.Op {
 	case "i":
@@ -173,10 +141,23 @@ func (e oplogEntry) write(out *oplogWriter, tables map[string]*oplogTable) error
 			return fmt.Errorf("expected an _id selector")
 		}
 		id = e.Selector["_id"]
-		var err error
-		fields, err = e.changes()
+		if len(e.Object) != 2 || string(e.Object["$v"]) != "2" {
+			return fmt.Errorf("expected a version 2 update diff")
+		}
+		var groups map[string]jsontext.Value
+		if err := json.Unmarshal(e.Object["diff"], &groups); err != nil {
+			return err
+		}
+		diff, err := parseObjectDiff(groups)
 		if err != nil {
 			return err
+		}
+		fields, nested = diff.values, diff.nested
+		for _, field := range diff.deleted {
+			fields[field] = jsontext.Value("null")
+		}
+		if fields["_id"] != nil || nested["_id"] != nil {
+			return fmt.Errorf("cannot update _id")
 		}
 	case "d":
 		if len(e.Object) != 1 {
@@ -224,7 +205,7 @@ func (e oplogEntry) write(out *oplogWriter, tables map[string]*oplogTable) error
 			table.types[field] = t
 			fmt.Fprintf(&stmt, "ALTER TABLE %s ADD COLUMN %s %s;\n", table.name, column, t)
 		} else if old == "jsonb" && t != "" {
-			value = "E'" + sqlEscape.Replace(string(fields[field])) + "'::jsonb"
+			value = sqlText(string(fields[field])) + "::jsonb"
 		} else if t != "" && old != t {
 			return fmt.Errorf("column %q changed type from %s to %s", field, old, t)
 		}
@@ -249,7 +230,22 @@ func (e oplogEntry) write(out *oplogWriter, tables map[string]*oplogTable) error
 		values = append(values, key)
 		return out.insert("INSERT INTO "+table.name+" ("+strings.Join(names, ", ")+") VALUES ", "("+strings.Join(values, ", ")+")")
 	case "u":
-		_, err = fmt.Fprintf(out, "UPDATE %s SET %s WHERE _id=%s RETURNING 1 AS graft_applied \\gset\n", table.name, strings.Join(sets, ", "), key)
+		var guards []string
+		for _, field := range slices.Sorted(maps.Keys(nested)) {
+			if table.types[field] != "jsonb" {
+				return fmt.Errorf("nested change requires an existing jsonb column %q", field)
+			}
+			column := pgx.Identifier{field}.Sanitize()
+			expr, err := nestedSQL("graft_row."+column, nested[field], &guards, 1)
+			if err != nil {
+				return fmt.Errorf("column %q: %w", field, err)
+			}
+			sets = append(sets, column+"="+expr)
+		}
+		if len(guards) > 0 {
+			key += " AND " + strings.Join(guards, " AND ")
+		}
+		_, err = fmt.Fprintf(out, "UPDATE %s AS graft_row SET %s WHERE _id=%s RETURNING 1 AS graft_applied \\gset\n", table.name, strings.Join(sets, ", "), key)
 	case "d":
 		_, err = fmt.Fprintf(out, "DELETE FROM %s WHERE _id=%s RETURNING 1 AS graft_applied \\gset\n", table.name, key)
 	}
