@@ -106,10 +106,13 @@ func (g *gateway) request(ctx context.Context, method, route, path, kind string,
 	_, rest, _ := strings.Cut(route, "/")
 	_, suffix, _ := strings.Cut(rest, "/")
 	publicPath := gatewayRoot + provider + "/[connection]"
+	if method == "GET" && (provider == "github" || provider == "gitlab") {
+		path = "/[repo]/[report]"
+	}
 	if suffix != "" {
 		publicPath += "/" + suffix
 	}
-	if method == "GET" {
+	if method == "GET" && provider == "box" {
 		path = "/files/[runbook]?fields=description"
 	}
 	event := call{Method: method, APIKey: req.Header.Get("Api-Key") != "", Provider: provider, Path: publicPath + path, Authorization: req.Header.Get("Authorization") != ""}

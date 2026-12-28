@@ -24,6 +24,9 @@ func main() {
 }
 
 func execute(ctx context.Context) (err error) {
+	if len(os.Args) > 1 && os.Args[1] == "witness" {
+		return witness(ctx, os.Args[2:])
+	}
 	if len(os.Args) == 3 {
 		switch os.Args[1] {
 		case "record":
@@ -33,7 +36,7 @@ func execute(ctx context.Context) (err error) {
 		}
 	}
 	if len(os.Args) != 2 {
-		return errors.New("usage: pilot local|sprite|serve|check|record FILE|replay FILE")
+		return errors.New("usage: pilot local|sprite|serve|check|record FILE|replay FILE|witness")
 	}
 	mode := os.Args[1]
 	if mode == "check" {
