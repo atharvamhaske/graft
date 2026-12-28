@@ -264,14 +264,14 @@ export default function Page() {
           <span className="hidden text-muted lg:inline">Workspace</span>
           <ChevronRight className="hidden text-zinc-400 lg:block" size={14} />
           <span className="font-medium">{view}</span>
-          <div className="ml-auto flex items-center gap-2">
-            <span className="mr-2 hidden text-[13px] tabular-nums text-muted sm:inline" aria-live="polite">
+          <div className="ml-auto flex items-center">
+            <span className="mr-3 hidden text-[13px] tabular-nums text-muted sm:inline" aria-live="polite">
               {busy ? 'Updating…' : updated && 'Updated ' + updated}
             </span>
             <button
               className={cn(
-                button({ size: 'icon', tone: 'ghost' }),
-                'bg-canvas rounded-full hover:bg-zinc-200',
+                button({ size: 'icon' }),
+                'rounded-r-none border-r-0 enabled:active:scale-100',
               )}
               title="Refresh status"
               aria-label="Refresh status"
@@ -281,6 +281,7 @@ export default function Page() {
               <RefreshCw size={16} className={cn(busy && 'motion-safe:animate-spin')} />
             </button>
             <Select
+              joined
               label="Automatic refresh"
               items={['Off', '10s', '30s', '60s']}
               value={interval}

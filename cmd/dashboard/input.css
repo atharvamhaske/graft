@@ -1,3 +1,47 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@supports (appearance: base-select) {
+  .picker,
+  .picker::picker(select) {
+    appearance: base-select;
+  }
+
+  .picker::picker-icon {
+    display: none;
+  }
+
+  .picker::picker(select) {
+    @apply my-1.5 min-w-32 rounded-xl border border-line bg-white p-1 text-sm text-ink;
+    box-shadow: 0 8px 24px -6px #18181b24, 0 2px 5px #18181b0a;
+  }
+
+  .picker option {
+    @apply flex h-9 cursor-pointer items-center justify-between gap-4 rounded-lg px-2.5;
+  }
+
+  .picker option::checkmark {
+    @apply order-last font-semibold text-accent;
+  }
+
+  .picker option:checked {
+    @apply bg-indigo-50 font-medium text-indigo-800;
+  }
+
+  .picker option:is(:hover, :focus-visible) {
+    @apply bg-zinc-100;
+  }
+
+  @media (prefers-reduced-motion: no-preference) and (hover: hover) {
+    .picker:not(:focus-visible):open::picker(select) {
+      transform-origin: top right;
+      transition: opacity 120ms ease-out, transform 140ms theme(transitionTimingFunction.snap);
+
+      @starting-style {
+        opacity: 0;
+        transform: translateY(-3px) scale(.98);
+      }
+    }
+  }
+}

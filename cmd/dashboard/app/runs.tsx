@@ -3,7 +3,7 @@ import {
   ArchiveRestore,
   LoaderCircle,
   ArrowRight,
-  Check,
+  CircleCheck,
   ChevronRight,
   CircleDashed,
   CircleX,
@@ -15,23 +15,18 @@ import { Run, route, duration, elapsed, paths, stamp } from './model'
 import { Dialog, Select, cn, button } from './ui'
 
 const states = {
-  Succeeded: [Check, 'text-emerald-800 bg-emerald-50 ring-emerald-600/15'],
-  Running: [null, 'text-blue-800 bg-blue-50 ring-blue-600/15'],
-  Failed: [CircleX, 'text-red-800 bg-red-50 ring-red-600/15'],
-  Pending: [CircleDashed, 'bg-zinc-50 ring-zinc-600/15 text-zinc-600'],
+  Succeeded: [CircleCheck, 'fill-emerald-600 text-white'],
+  Running: [null, ''],
+  Failed: [CircleX, 'fill-red-600 text-white'],
+  Pending: [CircleDashed, 'text-zinc-500'],
 } as const
 
 function Status({ run }: { run: Run }) {
   const [Icon, color] = states[run.Phase]
   return (
-    <span
-      className={cn(
-        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] leading-4 font-medium ring-1 ring-inset',
-        color,
-      )}
-    >
+    <span className="inline-flex items-center gap-1.5 text-[13px] font-medium leading-5 text-zinc-700">
       {!Icon ? (
-        <span aria-hidden className="flex h-3 items-center gap-0.5">
+        <span aria-hidden className="flex size-[18px] items-center justify-center gap-0.5">
           {[0, 1, 2].map((i) => (
             <span
               key={i}
@@ -41,7 +36,7 @@ function Status({ run }: { run: Run }) {
           ))}
         </span>
       ) : (
-        <Icon size={13} strokeWidth={2.2} />
+        <Icon aria-hidden size={18} className={color} />
       )}
       {run.Phase}
     </span>
