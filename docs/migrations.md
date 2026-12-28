@@ -81,7 +81,15 @@ By default, a retry checks the table's PostgreSQL object ID, migration signature
 
 For a batched run, you can set a unique `GRAFT_RUN_ID` before starting. Keep it across retries and never reuse it for another migration. Graft records the ID when it renames the table. The first upgrade requires table ownership to add a nullable column to the completion table.
 
-If the process dies after commit, a retry with that ID checks the run ID, signature, table identity and stored row count under a share lock. It can finish cleanup after source writes resume, but still needs source access. It relies on the original verification and cannot detect later edits that preserve the destination row count. Keep the destination read-only until you switch clients.
+If the process dies after commit, the publisher checks the run ID, signature, table identity, WAL settings and stored row count under a share lock. It rejects an unlogged destination, including an unlogged partition. Keep the destination read-only until you switch clients. The receipt relies on the original verification and cannot detect later edits that preserve the row count.
+
+| Retry after publication | Source access needed |
+|---|---|
+| Paused copy with the same run ID | Keep the same `FERRETDB_URI` for the signature. The publisher can confirm the receipt while FerretDB is offline. |
+| Online copy with the same run ID | The publisher needs the source PostgreSQL backend to check and remove capture objects. It skips the FerretDB wire connection and source recount. |
+| Copy without a run ID | Graft reads the source again to verify the table. Keep writes paused. |
+
+These shortcuts apply only to a published table. An unfinished copy still needs the source. S3 restores always recheck the snapshot.
 
 ## Partitioned destination
 
