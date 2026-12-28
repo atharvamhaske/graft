@@ -1,0 +1,38 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: graft-scale-
+spec:
+  completionMode: Indexed
+  completions: 4
+  parallelism: 2
+  backoffLimit: 2
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: benchmark
+          image: graft-scale:local
+          imagePullPolicy: IfNotPresent
+          args:
+            - -test.v
+            - -test.timeout=2h
+            - -test.run=^TestDatabaseShard$
+            - -graft.shard-bytes=16777216
+          env:
+            - name: GRAFT_TEST_FERRETDB_URI
+              valueFrom:
+                secretKeyRef: {name: graft-connections, key: FERRETDB_URI}
+            - name: GRAFT_TEST_DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: graft-connections, key: DATABASE_URL}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
