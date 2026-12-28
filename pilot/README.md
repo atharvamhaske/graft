@@ -1,6 +1,6 @@
 # Graft Pilot
 
-[Replay the run](https://graft-db.pages.dev/pilot) · [Run locally](#reproduce-locally) · [Set up Sprites](SPRITES.md) · [Verify the audit](#verify-an-audit)
+[Replay the run](https://graft-db.pages.dev/pilot) · [Pinecone proof](#pinecone-gateway-check) · [Run locally](#reproduce-locally) · [Set up Sprites](SPRITES.md) · [Verify the audit](#verify-an-audit)
 
 Graft Pilot rehearses a FerretDB migration in isolation. It changes one order, checks that [Graft](../README.md) blocks publication, restores a clean checkpoint and verifies the retry.
 
@@ -12,9 +12,17 @@ On December 28, 2026, a PostgreSQL trigger changed the staged quantity from 3 to
 
 Choose `Replay run` to step through the recording, or select a phase to inspect it. Playback is condensed. The [raw events](https://graft-db.pages.dev/evidence/87f475ebd41a.json) preserve the measured durations.
 
-The workstation drove the Fly CLI and signed this run. The databases ran on Sprites. The recording predates the private controller and Pinecone integration. The [automated setup](SPRITES.md) uses Pinecone through the Sprite gateway to look up verified recoveries. A live gateway run is still pending.
+The workstation drove the Fly CLI and signed this run. The databases ran on Sprites. The recording predates the private controller and Pinecone integration.
 
 Pilot was built for Fly.io Hack-mas 2026 in this repository. It wraps the [existing Graft engine](https://github.com/atharvamhaske/graft/tree/c5c7a4e93171bd79be40699ec65b3caa33830d7c). Use disposable fixtures only.
+
+## Pinecone gateway check
+
+In a separate [read-only check](evidence/pinecone-check.json), [Pilot](https://github.com/atharvamhaske/graft/commit/dcc822b) ran inside a temporary Sprite and searched `graft-memory` through `sprite.internal`. Pinecone returned HTTP 200 in 484 ms.
+
+Pilot sent no `Api-Key` or `Authorization` header. Its process reported zero nonempty variables with credential-like names. The check does not scan files or other processes. The Sprite was deleted immediately afterward.
+
+[Reproduce the check](SPRITES.md#check-pinecone-from-the-agent) before starting a migration. This receipt covers search only. The private controller, recovery lookup during a fault and write-back after verification still need an end-to-end Sprite run.
 
 ## Reproduce locally
 

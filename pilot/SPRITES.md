@@ -80,13 +80,24 @@ Keep provider keys in Fly. Leave all four `PILOT_BOX_*` settings unset for Pinec
 
 Pilot checks that order 42 changed from 3 to 4 before it queries Pinecone. On an empty search it allows one clean retry for that exact fixture. A later match must have the same signature and a verified recovery action to count as history. A gateway error stops the run. After verification, Pilot saves the synthetic signature, action, verification flag and random run ID in Pinecone. Download the signed ZIP from the dashboard before deleting the agent.
 
-Upload the agent and register the read-only view. Use a writable directory owned by the Sprite user for both commands.
+## Check Pinecone from the agent
+
+Stream the binary into a new file owned by the Sprite user. Check its digest before installing it. Run these commands from `pilot/` in Bash or Zsh.
 
 ```sh
 fly sprites exec -o "$ORG" -s pilot-agent -- sh -ec 'test "$(id -u)" != 0 && sudo -n install -d -m 750 -o "$(id -u)" -g "$(id -g)" /opt/pilot'
-fly sprites file push -o "$ORG" -s pilot-agent bin/linux-amd64/pilot /opt/pilot/pilot
-fly sprites exec -o "$ORG" -s pilot-agent -- sudo -n chmod 755 /opt/pilot/pilot
-fly sprites services register -o "$ORG" -s pilot-agent http --cwd /opt/pilot --port 8080 -e PILOT_PUBLIC_VIEW=1 -- /opt/pilot/pilot serve
+set -o pipefail
+digest=$(shasum -a 256 bin/linux-amd64/pilot | cut -d' ' -f1)
+gzip -c bin/linux-amd64/pilot | fly sprites exec -o "$ORG" -s pilot-agent --stdin --no-port-forward -- sh -ec '
+  test "$(id -u)" != 0
+  umask 077
+  tmp=$(mktemp /opt/pilot/.upload.XXXXXX)
+  trap "rm -f $tmp" EXIT
+  gzip -dc >"$tmp"
+  echo "$1  $tmp" | sha256sum -c -
+  chmod 700 "$tmp"
+  mv -f "$tmp" /opt/pilot/pilot
+' sh "$digest"
 ```
 
 Before starting the controller, run a read-only search from the agent with the route set on your workstation.
@@ -96,6 +107,14 @@ fly sprites exec -o "$ORG" -s pilot-agent --no-stdin --no-port-forward -- env "P
 ```
 
 This wakes the Sprite and uses Pinecone search quota. It creates no fork and writes no records. Look for `ok: true`, a successful HTTP status and both credential header flags set to false. The environment check counts credential-like names with nonempty values in the current process only. An empty search can pass. This proves read access only.
+
+[See a successful search receipt](evidence/pinecone-check.json). For a check-only run, delete the disposable Sprite when finished. Skip the remaining steps.
+
+## Serve the dashboard
+
+```sh
+fly sprites services register -o "$ORG" -s pilot-agent http --cwd /opt/pilot --port 8080 -e PILOT_PUBLIC_VIEW=1 -- /opt/pilot/pilot serve
+```
 
 Keep the URL private during setup. Only publish the sanitized view once reviewed. The dashboard has no run or restore endpoint.
 

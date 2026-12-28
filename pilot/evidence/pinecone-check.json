@@ -1,0 +1,13 @@
+{
+  "credential_variable_matches": 0,
+  "request": {
+    "method": "POST",
+    "api_key_header": false,
+    "provider": "pinecone",
+    "path": "http://sprite.internal/v1/gateway/pinecone/[connection]/indexes/graft-memory/namespaces/graft/documents/search",
+    "status": 200,
+    "authorization_header": false,
+    "elapsed_ms": 484
+  },
+  "ok": true
+}
