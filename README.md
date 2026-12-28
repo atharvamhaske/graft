@@ -30,7 +30,7 @@ This copies `shop.orders` to `public.orders_import`. Graft never replaces an exi
 
 The [Tilt lab](docs/lab.md) starts FerretDB, PostgreSQL and the [Kubernetes operator](operator/README.md) on a disposable kind cluster. It includes four orders, 10 users and 200 todos.
 
-With Tilt running, use the same kubeconfig and run `go run ./cmd/dashboard`. Open the [local dashboard](http://127.0.0.1:8080) to start a sample or check a migration.
+With Tilt running, use the same kubeconfig to [run a sample](docs/lab.md#run-the-samples) or open the [dashboard](#dashboard-routes).
 
 ## Migration paths
 
@@ -51,14 +51,20 @@ With Tilt running, use the same kubeconfig and run `go run ./cmd/dashboard`. Ope
 
 ## Dashboard routes
 
-| Method | Route | Purpose |
-|---|---|---|
-| GET | [`/`](http://127.0.0.1:8080/) | Open Overview, Migrations, Snapshots and Retries in one page. |
-| GET | [`/api/overview`](http://127.0.0.1:8080/api/overview) | Read migration status, Job times and pod attempts as JSON. |
-| POST | [`/launch`](docs/dashboard.md#launch-a-sample) | Apply the orders or JSONPlaceholder sample in the Tilt lab. |
-| POST | [`/restore`](docs/dashboard.md#restore-a-snapshot) | Request a new PostgreSQL table from a successful S3 stage. |
+Run `go run ./cmd/dashboard` from the repository root. The default address is [http://127.0.0.1:8080](http://127.0.0.1:8080/). The dashboard uses your kubectl credentials.
 
-The [dashboard guide](docs/dashboard.md) covers form fields, permissions and error responses. Keep the server on loopback. It uses your kubectl credentials.
+| Method | Path | Result |
+|---|---|---|
+| GET | [`/`](docs/dashboard.md#dashboard-views) | Overview, Migrations, Snapshots and Retries share one URL. |
+| GET | [`/api/overview`](docs/dashboard.md#read-migration-status) | JSON with the context, namespace, migrations, Job times and pod attempts. Check `Error` even on HTTP 200. |
+| POST | [`/launch`](docs/dashboard.md#launch-a-sample) | Apply the `orders` or `jsonplaceholder` sample. Redirects to `/?applied=1`. |
+| POST | [`/restore`](docs/dashboard.md#restore-a-snapshot) | Request a new table from a completed S3 stage. Redirects to `/?restored=1`. |
+
+GET routes also accept HEAD. The [static files](docs/dashboard.md#static-files) include `/_next/static/*`, `/logo.svg`, `/graft.svg` and `/Geist-LICENSE.txt`.
+
+Both [POST examples](docs/dashboard.md#write-requests) use form data and the exact local origin. A redirect confirms submission. Wait for `Succeeded` before querying the table.
+
+[HTTP errors](docs/dashboard.md#troubleshooting) · [Kubernetes API](docs/dashboard.md#kubernetes-api) · [GraftMigration schema](operator/crd.yaml)
 
 ## Performance
 
