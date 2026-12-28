@@ -83,6 +83,8 @@ Run against a disposable database first. Each namespace becomes a schema and tab
 
 The example leaves order 1 with `paid=true` and `qty=NULL`. The first item now has four units and still has SKU `a`. Each namespace must start with an insert. The parser adds columns as fields appear, preserves case and keeps numbers as PostgreSQL `numeric`. Strings become `text` and booleans become `boolean`. Arrays, objects and columns first seen as null use `jsonb`. Missing and unset fields become SQL NULL.
 
+Object-valued `_id` columns use compact JSON stored as `text COLLATE "C"`. [MongoDB compares fields in order](https://www.mongodb.com/docs/manual/core/document/#field-order), while [PostgreSQL jsonb discards that order](https://www.postgresql.org/docs/current/datatype-json.html). The IDs `{"a":1,"b":2}` and `{"b":2,"a":1}` therefore select different rows. Graft normalizes whitespace, string escapes and equivalent numbers such as `1.0` and `1`. Regenerate older scripts that stored object IDs as `jsonb` before replaying them into new tables.
+
 Version 2 updates use `i` to insert fields, `u` to set them and `d` to remove them. In the example, `sitems` opens the items array and `s0` changes the object at index zero. Within JSON, removing a key differs from setting it to null. An array update can replace an element (`u0`), shorten the array (`l`) or extend it with nulls between positions.
 
 Updates and deletes must select one row by `_id`. A duplicate ID, missing row or incompatible nested parent aborts the transaction. Replacement updates, incompatible scalar types and command events stop script generation. Keep the original file. Replay has no restart checkpoint.
