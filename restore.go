@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"golang.org/x/sync/errgroup"
 )
 
 func checkedChunk(data []byte) ([]byte, error) {
@@ -64,6 +65,39 @@ func (s snapshot) stream(m manifest) func(context.Context) (bson.Raw, error) {
 		}
 		return nextFrame(&data)
 	}
+}
+
+// The unbuffered handoff allows one download ahead of the current transaction.
+// A failed download leaves the preceding write free to finish its checkpoint.
+func restoreChunks(ctx context.Context, start, end int64, read func(context.Context, int64) ([]byte, error), write func(int64, []byte) error) error {
+	group, work := errgroup.WithContext(ctx)
+	chunks := make(chan []byte)
+	group.Go(func() error {
+		defer close(chunks)
+		for i := start; i < end; i++ {
+			data, err := read(work, i)
+			if err != nil {
+				return fmt.Errorf("download chunk %d: %w", i, err)
+			}
+			select {
+			case chunks <- data:
+			case <-work.Done():
+				return work.Err()
+			}
+		}
+		return nil
+	})
+	group.Go(func() error {
+		i := start
+		for data := range chunks {
+			if err := write(i, data); err != nil {
+				return fmt.Errorf("restore chunk %d: %w", i, err)
+			}
+			i++
+		}
+		return ctx.Err()
+	})
+	return group.Wait()
 }
 
 func (s snapshot) restore(ctx context.Context, name string, specs []string) error {
@@ -122,12 +156,8 @@ func (s snapshot) restore(ctx context.Context, name string, specs []string) erro
 			log.Printf("resuming at chunk %d with %d staged rows", start, copied)
 		}
 		plan := copyPlan{table: table, fields: fields, cols: cols}
-		for i := start; i < m.Chunks; i++ {
-			chunk, err := s.chunk(ctx, i)
-			if err != nil {
-				return err
-			}
-			err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		err = restoreChunks(ctx, start, m.Chunks, s.chunk, func(i int64, chunk []byte) error {
+			return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 				scan := batchScan{encoder: newRowEncoder(), cursor: sourceCursor{next: func(context.Context) (bson.Raw, error) { return nextFrame(&chunk) }}}
 				n, _, err := scan.copy(ctx, tx, plan)
 				if err != nil {
@@ -150,9 +180,9 @@ func (s snapshot) restore(ctx context.Context, name string, specs []string) erro
 				copied += n
 				return nil
 			})
-			if err != nil {
-				return fmt.Errorf("restore chunk %d: %w", i, err)
-			}
+		})
+		if err != nil {
+			return err
 		}
 	}
 	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
