@@ -31,6 +31,12 @@ func TestAsyncCommitRejected(t *testing.T) {
 }
 
 func TestUnloggedResumeRejected(t *testing.T) {
+	for _, n := range []string{"1", "4"} {
+		t.Run(n, func(t *testing.T) { t.Setenv("GRAFT_PARTITIONS", n); testUnloggedResume(t, n != "1") })
+	}
+}
+
+func testUnloggedResume(t *testing.T, partitioned bool) {
 	coll, conn := integrationSource(t)
 	ctx, name := t.Context(), coll.Name()
 	t.Setenv("GRAFT_BATCH_ROWS", "1")
@@ -53,13 +59,19 @@ func TestUnloggedResumeRejected(t *testing.T) {
 	if _, err := coll.UpdateOne(ctx, bson.M{"_id": 2}, bson.M{"$set": bson.M{"qty": 2}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(ctx, "ALTER TABLE "+table+" SET UNLOGGED"); err != nil {
+	relation := table
+	if partitioned {
+		if err := conn.QueryRow(ctx, "SELECT relid::text FROM pg_partition_tree($1::regclass) WHERE isleaf LIMIT 1", table).Scan(&relation); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := conn.Exec(ctx, "ALTER TABLE "+relation+" SET UNLOGGED"); err != nil {
 		t.Fatal(err)
 	}
 	if err := run(); err == nil || !strings.Contains(err.Error(), "WAL") {
 		t.Fatalf("unsafe resume: %v", err)
 	}
-	if _, err := conn.Exec(ctx, "ALTER TABLE "+table+" SET LOGGED"); err != nil {
+	if _, err := conn.Exec(ctx, "ALTER TABLE "+relation+" SET LOGGED"); err != nil {
 		t.Fatal(err)
 	}
 	if err := run(); err != nil {

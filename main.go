@@ -49,6 +49,13 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	if err != nil {
 		return 0, 0, err
 	}
+	partitions := 1
+	if value, ok := os.LookupEnv("GRAFT_PARTITIONS"); ok {
+		partitions, err = strconv.Atoi(value)
+		if err != nil || partitions < 1 || partitions > 1024 {
+			return 0, 0, fmt.Errorf("GRAFT_PARTITIONS must be between 1 and 1024")
+		}
+	}
 	var batch int64
 	if value, ok := os.LookupEnv("GRAFT_BATCH_ROWS"); ok {
 		batch, err = strconv.ParseInt(value, 10, 64)
@@ -145,7 +152,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		fields = append(fields, col.name)
 		definitions = append(definitions, pgx.Identifier{col.name}.Sanitize()+" "+col.sqlType)
 	}
-	schema := " (" + strings.Join(definitions, ", ") + ")"
+	schema := targetSchema{columns: " (" + strings.Join(definitions, ", ") + ")", partitions: partitions}
 	plan := copyPlan{direct: direct, changes: changes, coll: coll, fields: fields, cols: cols, batch: batch}
 	var single idRange
 	var ranges []idRange
@@ -165,6 +172,9 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		}
 		if role != "" {
 			parts = append(parts, "distributed")
+		}
+		if partitions > 1 {
+			parts = append(parts, "partitions", strconv.Itoa(partitions))
 		}
 		signature := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 		if role == "worker" {
@@ -262,7 +272,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	for !done {
 		err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 			if batch == 0 {
-				if _, err := tx.Exec(ctx, "CREATE TABLE "+table.Sanitize()+schema); err != nil {
+				if err := schema.create(ctx, tx, table); err != nil {
 					return err
 				}
 			}
@@ -454,7 +464,7 @@ func reserveTarget(ctx context.Context, conn *pgx.Conn, name string, batched boo
 	return nil
 }
 
-func checkpoint(ctx context.Context, conn *pgx.Conn, name, schema string, signature []byte, expected int64, live bool) (pgx.Identifier, int64, bson.RawValue, error) {
+func checkpoint(ctx context.Context, conn *pgx.Conn, name string, schema targetSchema, signature []byte, expected int64, live bool) (pgx.Identifier, int64, bson.RawValue, error) {
 	var stage string
 	var copied int64
 	var last bson.RawValue
@@ -481,7 +491,7 @@ func checkpoint(ctx context.Context, conn *pgx.Conn, name, schema string, signat
  FROM public.graft_checkpoints WHERE target=$1`, name, signature, expected, live).Scan(&stage, &copied, &key, &matches)
 		if err == pgx.ErrNoRows {
 			stage = "graft_stage_" + bson.NewObjectID().Hex()
-			if _, err = tx.Exec(ctx, "CREATE TABLE "+pgx.Identifier{"public", stage}.Sanitize()+schema); err != nil {
+			if err = schema.create(ctx, tx, pgx.Identifier{"public", stage}); err != nil {
 				return err
 			}
 			_, err = tx.Exec(ctx, "INSERT INTO public.graft_checkpoints(target,stage,signature,expected) VALUES($1,$2,$3,$4)", name, stage, signature, expected)

@@ -18,7 +18,11 @@ func requireWAL(ctx context.Context, conn *pgx.Conn, relations ...string) error 
  ELSE coalesce((SELECT name || ' is not a permanent logged table'
    FROM unnest($1::text[]) AS names(name)
    JOIN pg_catalog.pg_class c ON c.oid=to_regclass(name)
-   WHERE c.relpersistence <> 'p' OR c.relkind <> 'r' LIMIT 1),'')
+   WHERE c.relpersistence <> 'p' OR c.relkind NOT IN ('r','p')
+      OR (c.relkind='p' AND EXISTS (
+        SELECT FROM pg_partition_tree(c.oid) t JOIN pg_catalog.pg_class leaf ON leaf.oid=t.relid
+        WHERE leaf.relpersistence <> 'p' OR leaf.relkind NOT IN ('r','p')))
+   LIMIT 1),'')
  END`, relations).Scan(&problem)
 	if err != nil {
 		return fmt.Errorf("check PostgreSQL WAL: %w", err)
