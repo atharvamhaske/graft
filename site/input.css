@@ -10,12 +10,6 @@
     src: url('/geist.woff2') format('woff2');
   }
   @font-face {
-    font-family: Graftserif;
-    font-display: swap;
-    font-weight: 400;
-    src: url('/serif.woff2') format('woff2');
-  }
-  @font-face {
     font-family: Graftpixel;
     font-display: swap;
     font-weight: 400;

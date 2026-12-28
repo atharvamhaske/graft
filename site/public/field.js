@@ -20,24 +20,33 @@ function draw() {
   ctx.setTransform(scale, 0, 0, scale, 0, 0)
   ctx.clearRect(0, 0, w, h)
   ctx.fillStyle = getComputedStyle(field).color
-  const step = w < 600 ? 4 : 5
-  const bell = (x) => Math.exp(-x * x)
+  const step = w < 600 ? 3 : 4
+  const clamp = value => Math.min(1, Math.max(0, value))
+  const ridge = (x, shift) =>
+    Math.sin(x * 31 + shift) * 0.033 + Math.sin(x * 68 + shift) * 0.014 +
+    Math.sin(x * 121 - shift) * 0.007 + Math.sin(x * 250) * 0.004
+
   for (let i = 0; i * step < w; i++) {
     const x = (i * step + step / 2) / w
-    const side = Math.abs(2 * x - 1)
-    const ridge = 0.79 - 0.24 * Math.cos(10 * x + 0.7 + offset) - 0.12 * side
-    const crest = 0.85 - 0.22 * Math.sin(12 * x + 0.85 - offset)
+    const edge = Math.min(x, 1 - x)
+    const horizon = (w < 600 ? 0.65 : 0.49) + Math.min(0.45, edge * 1.22)
+    const far = horizon + ridge(x + offset / 55, 4) + 0.047 * Math.sin(x * 16)
+    const middle = horizon + 0.12 + ridge(x + offset / 38, 9) - 0.046 * Math.sin(x * 23)
+    const near = horizon + 0.24 + ridge(x + offset / 25, 1) + 0.07 * Math.cos(x * 17)
     for (let j = 0; j * step < h; j++) {
       const y = j * step / h
-      const edge = Math.min(1, Math.max(0, (side - 0.37) * 1.7))
-      const mask = Math.max(0, Math.min(1, (y - 0.73) * 6 + edge, (1 - y) * 13))
-      const wave = 0.84 * bell((y - ridge) / 0.115) + 0.52 * bell((y - crest) / 0.085)
-      const density = Math.min(1, wave * mask + 0.25 * side ** 3 * bell((y - 0.04) / 0.24))
-      const d = threshold[(i % 4) + 4 * (j % 4)]
-      if (density * 16 < d + 0.45) continue
-      ctx.globalAlpha = 0.16 + density * 0.58
-      const size = density > 0.6 ? 3 : 2
-      ctx.fillRect(i * step + 1, j * step + 1, size, size)
+      const thresholdAtPixel = (threshold[(i % 4) + 4 * (j % 4)] + 0.5) / 16
+      const sky = 0.24 * clamp(1 - edge * 3.6) * clamp(1 - y * 2.5)
+      let tone = sky
+      if (y > far) tone = 0.22 + 0.13 * clamp(1 - (y - far) * 9)
+      if (y > middle) tone = 0.42 + 0.22 * clamp(1 - (y - middle) * 8)
+      if (y > near) tone = 0.68 + 0.26 * clamp((y - near) * 7)
+      tone *= clamp(1.55 - edge * 3.6 + Math.max(0, y - 0.8) * 3)
+      tone *= clamp((1 - y) * 11)
+      if (tone < thresholdAtPixel) continue
+      ctx.globalAlpha = 0.14 + tone * 0.78
+      const size = tone > 0.63 ? step : step - 1
+      ctx.fillRect(i * step, j * step, size, size)
     }
   }
   if (Math.abs(goal - offset) > 0.002) frame = requestAnimationFrame(draw)

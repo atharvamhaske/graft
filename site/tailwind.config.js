@@ -5,7 +5,6 @@ module.exports = {
     extend: {
       fontFamily: {
         sans: ['Geist', 'system-ui', 'sans-serif'],
-        display: ['Graftserif', 'Georgia', 'serif'],
         pixel: ['Graftpixel', 'monospace'],
         mono: ['Graftmono', 'monospace'],
       },
