@@ -27,7 +27,7 @@ Missing fields and explicit nulls become SQL NULL. A type mismatch stops the cop
 - `document` holds canonical Extended JSON.
 - `raw_bson` holds the original BSON.
 
-By default, Graft creates the table, streams rows through PostgreSQL COPY and verifies them in one transaction. A failure before commit rolls back the table. If the connection drops during commit, check the destination before retrying. Graft never replaces a table.
+By default, Graft creates the table, streams rows through PostgreSQL COPY and verifies them in one transaction. It counts the paused source while copying, which can use a second FerretDB connection. A failure in either operation cancels the other. Both must finish and the counts must match before verification. A failure before commit rolls back the table. If the connection drops during commit, check the destination before retrying. Graft never replaces a table.
 
 Use a direct connection or session pooling. Each publisher holds a PostgreSQL session advisory lock on the target name. A competing copy gets a busy error. If a checkpoint exists, resume with batching enabled.
 

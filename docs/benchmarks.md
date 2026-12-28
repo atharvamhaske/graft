@@ -118,6 +118,23 @@ PATH="$lab:$PATH" go test -count=1 -v -timeout=5m -run '^TestCompareOrders$' \
   ./deploy/seed -graft.compare-orders=100000
 ```
 
+## Counting during a paused copy
+
+With the 100,000 orders above, Graft used to finish counting before starting COPY. The default single-transaction path now overlaps those operations. It still reads the source again to verify the result. Batched and online migrations keep their original count timing.
+
+| Graft build | Three runs in seconds | Median | Documents/s at median |
+|---|---|---:|---:|
+| Count first (`7dbb627`) | 7.755, 7.805, 7.941 | 7.805 s | 12,813 |
+| Count during COPY (`3a2d76a`) | 7.244, 6.487, 6.278 | 6.487 s | 15,415 |
+
+We alternated which build ran first in each pair on the M5. These are CLI-reported migration times. Each output matched a reference table in a full join on typed ID, comparing BSON, JSON text and all four mapped fields. The two source operations can compete for CPU and bandwidth, so measure on your own source.
+
+Use the seeded collection above, set `FERRETDB_URI` and `DATABASE_URL`, leave batching and online capture unset and choose a fresh table for each run.
+
+```sh
+GRAFT_WIRE_STATS=true ./graft shop partorders orders_trial _id:bigint customer:text qty:bigint paid:boolean
+```
+
 ## Sequential vs concurrent on Apple M5
 
 The Go client ran natively on a 10-core Apple M5 with 16 GiB RAM, macOS 27.3 and Go 1.27.4 arm64. FerretDB 1.24.0 and two PostgreSQL 16.16 instances shared a local Docker VM with 2 CPUs and 8 GiB RAM.
