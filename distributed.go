@@ -55,12 +55,12 @@ func waitRanges(ctx context.Context, conn *pgx.Conn, target string, planned int)
 	}
 }
 
-func (p copyPlan) work(ctx context.Context, conn *pgx.Conn, target string, signature []byte) (int64, int64, error) {
+func (p copyPlan) work(ctx context.Context, conn *pgx.Conn, target string, signature []byte, runID string) (int64, int64, error) {
 	var count, size int64
 	var backoff rangeBackoff
 	var pending int
 	for {
-		stage, parts, finished, err := pendingRanges(ctx, conn, target, signature)
+		stage, parts, finished, err := pendingRanges(ctx, conn, target, signature, runID)
 		if err != nil || finished {
 			return count, size, err
 		}
@@ -110,7 +110,7 @@ func (p copyPlan) work(ctx context.Context, conn *pgx.Conn, target string, signa
 	}
 }
 
-func pendingRanges(ctx context.Context, conn *pgx.Conn, target string, signature []byte) (string, []int32, bool, error) {
+func pendingRanges(ctx context.Context, conn *pgx.Conn, target string, signature []byte, runID string) (string, []int32, bool, error) {
 	var ready bool
 	err := conn.QueryRow(ctx, `SELECT to_regclass('public.graft_ranges') IS NOT NULL`).Scan(&ready)
 	if err != nil || !ready {
@@ -125,13 +125,8 @@ func pendingRanges(ctx context.Context, conn *pgx.Conn, target string, signature
  FROM public.graft_checkpoints c LEFT JOIN public.graft_ranges r USING(target)
  WHERE target=$1 GROUP BY c.target`, target, signature).Scan(&stage, &matches, &planned, &parts)
 	if errors.Is(err, pgx.ErrNoRows) {
-		var published, valid bool
-		err = conn.QueryRow(ctx, `SELECT to_regclass($3) IS NOT NULL, EXISTS(SELECT FROM public.graft_completions
- WHERE target=$1 AND signature=$2 AND relation=to_regclass($3))`, target, signature, pgx.Identifier{"public", target}.Sanitize()).Scan(&published, &valid)
-		if err == nil && published && !valid {
-			return "", nil, false, fmt.Errorf("worker completion mismatch for %q", target)
-		}
-		return "", nil, valid, err
+		published, err := workerPublished(ctx, conn, target, signature, runID)
+		return "", nil, published, err
 	}
 	if err != nil {
 		return "", nil, false, err
@@ -140,4 +135,15 @@ func pendingRanges(ctx context.Context, conn *pgx.Conn, target string, signature
 		return "", nil, false, fmt.Errorf("worker checkpoint mismatch for %q", target)
 	}
 	return stage, parts, planned > 0 && len(parts) == 0, nil
+}
+
+// A finished worker never publishes. It only confirms the coordinator's receipt.
+func workerPublished(ctx context.Context, conn *pgx.Conn, target string, signature []byte, runID string) (bool, error) {
+	var published, valid bool
+	err := conn.QueryRow(ctx, `SELECT to_regclass($3) IS NOT NULL, EXISTS(SELECT FROM public.graft_completions
+ WHERE target=$1 AND signature=$2 AND relation=to_regclass($3) AND coalesce(run_id,'')=$4)`, target, signature, pgx.Identifier{"public", target}.Sanitize(), runID).Scan(&published, &valid)
+	if err == nil && published && !valid {
+		return false, fmt.Errorf("worker completion mismatch for %q", target)
+	}
+	return valid, err
 }

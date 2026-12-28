@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -35,6 +37,7 @@ func TestDistributedResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GRAFT_BATCH_ROWS", "3")
+	t.Setenv("GRAFT_RUN_ID", name)
 	t.Setenv("GRAFT_WORKERS", "4")
 	t.Setenv("GRAFT_ROLE", "coordinator")
 	if url := os.Getenv("GRAFT_TEST_SOURCE_PG"); url != "" {
@@ -71,6 +74,32 @@ func TestDistributedResume(t *testing.T) {
 	if _, _, err := migrate(ctx, "graft_test", name, name, "qty:text"); err == nil || !strings.Contains(err.Error(), "mismatch") {
 		t.Fatalf("worker accepted mismatched mapping: %v", err)
 	}
+	// Disconnect this worker in its second COPY, after one committed batch.
+	staging := pgx.Identifier{"public", stage}.Sanitize()
+	fail := pgx.Identifier{"public", stage + "_disconnect"}.Sanitize()
+	if _, err := conn.Exec(ctx, `CREATE FUNCTION `+fail+`() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN
+  PERFORM pg_terminate_backend(pg_backend_pid());
+  RETURN NEW;
+ END $$;
+ CREATE TRIGGER disconnect BEFORE INSERT ON `+staging+`
+ FOR EACH ROW WHEN (NEW.qty=4) EXECUTE FUNCTION `+fail+`()`); err != nil {
+		t.Fatal(err)
+	}
+	defer cleanupSQL(t, conn, "DROP FUNCTION IF EXISTS "+fail+"() CASCADE")
+	var disconnect *pgconn.PgError
+	if _, _, err := migrate(ctx, "graft_test", name, name, "qty:bigint"); !errors.As(err, &disconnect) || disconnect.Code != "57P01" {
+		t.Fatalf("expected worker disconnect: %v", err)
+	}
+	if _, err := conn.Exec(ctx, "DROP FUNCTION "+fail+"() CASCADE"); err != nil {
+		t.Fatal(err)
+	}
+	var checkpointOK bool
+	if err := conn.QueryRow(ctx, `SELECT copied=3 AND NOT done AND
+ (SELECT count(*)=3 AND sum(qty)=3 FROM `+staging+`)
+ FROM public.graft_ranges WHERE target=$1 AND part=0`, name).Scan(&checkpointOK); err != nil || !checkpointOK {
+		t.Fatalf("failed batch changed staged rows or checkpoint: %v", err)
+	}
 	owner, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +135,7 @@ func TestDistributedResume(t *testing.T) {
 			workerErr := <-result
 			t.Fatalf("range commit blocked by parent checkpoint, worker returned %v", workerErr)
 		}
-		if copied == 30 {
+		if copied == 33 {
 			break
 		}
 		select {
@@ -145,6 +174,19 @@ func TestDistributedResume(t *testing.T) {
 	}
 	if _, _, err := migrate(ctx, "graft_test", name, name, "qty:text"); err == nil || !strings.Contains(err.Error(), "completion mismatch") {
 		t.Fatalf("late worker accepted different mapping: %v", err)
+	}
+	for _, runID := range []string{"", name + "_other"} {
+		t.Setenv("GRAFT_RUN_ID", runID)
+		if _, _, err := migrate(ctx, "graft_test", name, name, "qty:bigint"); err == nil || !strings.Contains(err.Error(), "completion mismatch") {
+			t.Errorf("late worker accepted run %q: %v", runID, err)
+		}
+	}
+	t.Setenv("GRAFT_RUN_ID", name)
+	if err := coll.Drop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n, _, err := migrate(ctx, "graft_test", name, name, "qty:bigint"); err != nil || n != 0 {
+		t.Errorf("late worker needed the source after publication: %d %v", n, err)
 	}
 }
 

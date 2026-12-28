@@ -160,7 +160,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	}
 	table := pgx.Identifier{"public", name}
 	var checkReceipt bool
-	if runID != "" && role != "worker" {
+	if runID != "" {
 		if err := conn.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table.Sanitize()).Scan(&checkReceipt); err != nil {
 			return 0, 0, err
 		}
@@ -184,7 +184,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	}
 	var expected int64
 	var changes *capture
-	if liveURL != "" {
+	if liveURL != "" && (!checkReceipt || role != "worker") {
 		changes, err = openCapture(ctx, liveURL, db, collection, clientOptions.Auth.Username)
 		if err != nil {
 			return 0, 0, err
@@ -230,7 +230,17 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		parts = schema.signatureParts(parts)
 		signature := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 		if role == "worker" {
-			return plan.work(ctx, conn, name, signature[:])
+			if checkReceipt {
+				published, err := workerPublished(ctx, conn, name, signature[:], runID)
+				if err != nil {
+					return 0, 0, err
+				}
+				if !published {
+					return 0, 0, fmt.Errorf("worker target %q disappeared", name)
+				}
+				return 0, 0, nil
+			}
+			return plan.work(ctx, conn, name, signature[:], runID)
 		}
 		if liveURL != "" {
 			durableID = fmt.Sprintf("%x", signature[:16])
