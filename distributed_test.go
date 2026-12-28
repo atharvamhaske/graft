@@ -78,11 +78,28 @@ func TestDistributedResume(t *testing.T) {
 	if _, err := owner.Exec(ctx, "SELECT pg_advisory_lock(hashtext($1),0)", stage); err != nil {
 		t.Fatal(err)
 	}
+	// A stalled peer holding the parent row must not block range commits.
+	stalled, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stalled.Exec(ctx, "SELECT target FROM public.graft_checkpoints WHERE target=$1 FOR UPDATE", name); err != nil {
+		t.Fatal(err)
+	}
 	go run(ctx)
 	for {
 		var copied int64
-		if err := conn.QueryRow(ctx, "SELECT copied FROM public.graft_checkpoints WHERE target=$1", name).Scan(&copied); err != nil {
+		if err := conn.QueryRow(ctx, "SELECT sum(copied) FROM public.graft_ranges WHERE target=$1", name).Scan(&copied); err != nil {
 			t.Fatal(err)
+		}
+		var blocked bool
+		if err := conn.QueryRow(ctx, "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE $1::integer=ANY(pg_blocking_pids(pid)))", int32(owner.PgConn().PID())).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			cancel()
+			<-result
+			t.Fatal("range commit blocked by parent checkpoint")
 		}
 		if copied == 30 {
 			break

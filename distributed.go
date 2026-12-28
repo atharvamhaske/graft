@@ -19,13 +19,12 @@ func pollRanges(ctx context.Context) error {
 	}
 }
 
-func waitRanges(ctx context.Context, conn *pgx.Conn, target string) (int64, error) {
+func waitRanges(ctx context.Context, conn *pgx.Conn, target string, planned int) (int64, error) {
 	for {
 		var copied int64
 		var done, consistent bool
-		err := conn.QueryRow(ctx, `SELECT c.copied,bool_and(r.done),sum(r.copied)=c.copied
- FROM public.graft_checkpoints c JOIN public.graft_ranges r USING(target)
- WHERE target=$1 GROUP BY c.copied`, target).Scan(&copied, &done, &consistent)
+		err := conn.QueryRow(ctx, `SELECT coalesce(sum(copied),0),coalesce(bool_and(done),false),count(*)=$2
+ FROM public.graft_ranges WHERE target=$1`, target, planned).Scan(&copied, &done, &consistent)
 		if err != nil {
 			return 0, err
 		}

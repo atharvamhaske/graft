@@ -42,7 +42,7 @@ GRAFT_WORKERS=4 GRAFT_BATCH_ROWS=2000 go run . shop orders orders_import custome
 
 The default is one worker. Set 2 to 32 workers with batching to divide an ordered scan of IDs into non-overlapping ranges. Online copies calculate the boundaries in the source PostgreSQL database and return only the split keys. Paused copies scan IDs through FerretDB. Each worker uses a separate source cursor and PostgreSQL connection. Budget for the coordinator connection too. The extra ID scan and database contention can slow smaller imports. Compare worker counts with the migration benchmark below.
 
-Each batch commits its rows and range checkpoint together. Resume with the same worker count. Graft reuses the boundaries in `public.graft_ranges`, skips finished ranges and removes the range records when publishing. Verification and online change replay run once after all workers finish.
+Each batch commits its rows and updates only its own range checkpoint. For parallel progress, sum `copied` in `public.graft_ranges` for the target. The parent count in `public.graft_checkpoints` is only maintained by single-worker copies. Upgrade all processes together before resuming older checkpoints. Resume with the same worker count. Graft reuses the boundaries in `public.graft_ranges`, skips finished ranges and removes the range records when publishing. Verification and online change replay run once after all workers finish.
 
 ## Distributed copy
 
@@ -58,7 +58,7 @@ GRAFT_ROLE=worker ./graft shop orders orders_import customer:text qty:bigint
 
 Workers wait for the plan and use session advisory locks on the destination. Losing a worker connection releases its range. Another worker resumes from the last committed batch. Workers can finish staging while the coordinator is down. Only the coordinator can reconcile changes, verify and publish. Restart it with the same settings. Worker success alone does not mean the destination is ready.
 
-For Kubernetes, use separate Jobs with the same importer image and Secret. Set worker Job parallelism and completions to the desired pod count. Set a Job deadline appropriate to the dataset because a missing coordinator or exhausted worker retries can leave the other Job waiting. The operator currently creates a single-process Job.
+For Kubernetes, set `spec.workerPods` and `spec.workers` on a [GraftMigration](operator/README.md#distributed-copy). The operator creates the coordinator and worker Jobs. Omitting `workerPods` keeps the single-process default.
 
 ## Experimental online copy
 

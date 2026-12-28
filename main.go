@@ -141,6 +141,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	schema := " (" + strings.Join(definitions, ", ") + ")"
 	plan := copyPlan{direct: direct, changes: changes, coll: coll, fields: fields, cols: cols, batch: batch}
 	var single idRange
+	var ranges []idRange
 	var copied int64
 	var idKind bson.Type
 	var durableID string
@@ -191,13 +192,29 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		}
 		table, copied, idKind = stage, n, key.Type
 
-		if copied > 0 {
+		if workers > 1 {
+			ranges, err = loadRanges(ctx, conn, name)
+			if err != nil {
+				return 0, 0, err
+			}
+			copied = 0
+			for i, r := range ranges {
+				if r.number != i || r.copied < 0 {
+					return 0, 0, fmt.Errorf("invalid checkpoint for range %d", i)
+				}
+				copied += r.copied
+			}
+			// Older importers also updated the parent count. It can lag after an upgrade.
+			if len(ranges) > workers || copied < n {
+				return 0, 0, fmt.Errorf("inconsistent range checkpoints for %q", name)
+			}
+		} else if copied > 0 {
 			single = idRange{copied: copied, last: append([]byte{byte(key.Type)}, key.Value...)}
 		}
 	}
 	if changes != nil {
 		mode := captureStart
-		if copied > 0 {
+		if copied > 0 || len(ranges) > 0 {
 			mode = captureResume
 		}
 		if err := changes.start(ctx, durableID, mode); err != nil {
@@ -207,16 +224,19 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	plan.table = table
 	var count, size int64
 	var scan batchScan
-	if role == "coordinator" {
-		if _, err := plan.rangePlan(ctx, conn, name, workers, expected, copied); err != nil {
+	if workers > 1 && len(ranges) == 0 {
+		ranges, err = plan.rangePlan(ctx, conn, name, workers, expected)
+		if err != nil {
 			return 0, 0, err
 		}
-		copied, err = waitRanges(ctx, conn, name)
+	}
+	if role == "coordinator" {
+		copied, err = waitRanges(ctx, conn, name, len(ranges))
 		if err != nil {
 			return 0, 0, err
 		}
 	} else if workers > 1 {
-		count, size, err = plan.parallel(ctx, conn, name, workers, expected, copied)
+		count, size, err = plan.parallel(ctx, conn, name, ranges)
 		if err != nil {
 			return 0, 0, err
 		}

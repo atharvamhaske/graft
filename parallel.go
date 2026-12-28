@@ -20,7 +20,7 @@ type idRange struct {
 	rows, size         int64
 }
 
-func (p copyPlan) rangePlan(ctx context.Context, conn *pgx.Conn, target string, workers int, expected, copied int64) ([]idRange, error) {
+func loadRanges(ctx context.Context, conn *pgx.Conn, target string) ([]idRange, error) {
 	_, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS public.graft_ranges (
  target text REFERENCES public.graft_checkpoints(target) ON DELETE CASCADE,
  part integer, lower_id bytea, upper_id bytea, last_id bytea, copied bigint NOT NULL DEFAULT 0,
@@ -28,28 +28,20 @@ func (p copyPlan) rangePlan(ctx context.Context, conn *pgx.Conn, target string, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := conn.Query(ctx, "SELECT r.part,r.lower_id,r.upper_id,r.last_id,r.copied,r.done,c.copied FROM public.graft_ranges r JOIN public.graft_checkpoints c USING(target) WHERE target=$1 ORDER BY part", target)
+	rows, err := conn.Query(ctx, "SELECT part,lower_id,upper_id,last_id,copied,done FROM public.graft_ranges WHERE target=$1 ORDER BY part", target)
 	if err != nil {
 		return nil, err
 	}
-	parts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (idRange, error) {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (idRange, error) {
 		var r idRange
-		err := row.Scan(&r.number, &r.lower, &r.upper, &r.last, &r.copied, &r.done, &copied)
+		err := row.Scan(&r.number, &r.lower, &r.upper, &r.last, &r.copied, &r.done)
 		return r, err
 	})
-	if err != nil {
-		return nil, err
-	}
-	if len(parts) > 0 || copied > 0 {
-		var total int64
-		for _, r := range parts {
-			total += r.copied
-		}
-		if len(parts) > workers || total != copied {
-			return nil, fmt.Errorf("inconsistent range checkpoints for %q", target)
-		}
-		return parts, nil
-	}
+}
+
+func (p copyPlan) rangePlan(ctx context.Context, conn *pgx.Conn, target string, workers int, expected int64) ([]idRange, error) {
+	var parts []idRange
+	var err error
 	stride := max(int64(1), (expected-1)/int64(workers)+1)
 	if p.changes != nil {
 		parts, err = p.changes.backendRanges(ctx, workers, stride, p.direct)
@@ -198,11 +190,7 @@ type copyPlan struct {
 	batch   int64
 }
 
-func (p copyPlan) parallel(ctx context.Context, conn *pgx.Conn, target string, workers int, expected, copied int64) (int64, int64, error) {
-	parts, err := p.rangePlan(ctx, conn, target, workers, expected, copied)
-	if err != nil {
-		return 0, 0, err
-	}
+func (p copyPlan) parallel(ctx context.Context, conn *pgx.Conn, target string, parts []idRange) (int64, int64, error) {
 	group, ctx := errgroup.WithContext(ctx)
 	for i := range parts {
 		r := &parts[i]
@@ -256,11 +244,6 @@ func (p copyPlan) copyRange(ctx context.Context, worker *pgx.Conn, target string
 			}
 			if tag.RowsAffected() != 1 {
 				return fmt.Errorf("stale checkpoint for range %d", r.number)
-			}
-			if n > 0 {
-				if _, err := tx.Exec(ctx, "UPDATE public.graft_checkpoints SET copied=copied+$2,last_id=$3 WHERE target=$1", target, n, key); err != nil {
-					return err
-				}
 			}
 			r.rows += n
 			r.done = scan.done
