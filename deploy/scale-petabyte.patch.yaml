@@ -1,0 +1,15 @@
+spec:
+  suspend: true
+  completions: 100000
+  backoffLimit: null
+  backoffLimitPerIndex: 2
+  maxFailedIndexes: 0
+  template:
+    spec:
+      containers:
+        - name: benchmark
+          args:
+            - -test.v
+            - -test.timeout=2h
+            - -test.run=^TestDatabaseShard$
+            - -graft.shard-bytes=10000000000

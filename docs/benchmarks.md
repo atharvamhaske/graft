@@ -331,13 +331,39 @@ kubectl logs -l "job-name=${job#*/}" --tail=-1 | grep verified_bytes
 
 The default covers 64 MiB. Expect completed indexes `0-3` and `16777216` verified bytes per index. Count each successful index once. Use Job start and completion times for end-to-end throughput. The per-pod migration timer excludes seeding, independent verification and cleanup.
 
-On kind with FerretDB 1.24 and PostgreSQL 16, we raised each shard to 64 MiB and deleted the pod for index 0 during its run. Kubernetes recorded one failed attempt and replaced it. All four indexes finished in 48 seconds, covering 262,144 unique IDs and 268,435,456 verified BSON bytes. The replacement regenerated the same range in a fresh collection. The killed pod left a source collection behind. We removed the disposable namespace and its database volumes.
+On kind with FerretDB 1.24 and PostgreSQL 16, we raised each shard to 64 MiB and deleted the pod for index 0 during its run. Kubernetes recorded one failed attempt and replaced it. All four indexes finished in 48 seconds, covering 262,144 unique IDs and 268,435,456 verified BSON bytes. The replacement regenerated the same range in a fresh collection. The original benchmark left a source collection behind. After adding SIGTERM handling, we repeated the deletion during a 64 MiB shard. The retry passed and the aborted attempt left no new collection. A hard kill or an expired grace period can still bypass cleanup.
 
 ### Plan a cumulative petabyte
 
-Set `completions: 100000` and `-graft.shard-bytes=10000000000` for exactly 1 PB across 100,000 migrations. Kubernetes accepted this configuration in a server dry run. The full workload has not run. Each successful pod deletes its data, so this measures cumulative traffic across independent tables. A single petabyte table needs a separate capacity test.
+The [scale patch](../deploy/scale-petabyte.patch.yaml) prepares 100,000 indexed migrations of 10,000,000,000 BSON bytes each. That covers 976,562,500,000 different IDs in total. Each successful pod deletes its data. The run would measure cumulative traffic across independent tables. It cannot establish the capacity of a single petabyte table.
 
-Run one 10 GB shard first. Budget space for both databases, JSON, indexes and WAL per active pod. Adjust the two-hour pod timeout and retry limit from that pilot. For multiple nodes, push the benchmark image to your registry and pin its digest. Archive pod logs as they finish, record the Job UID and check that every index from 0 through 99,999 succeeded. A killed process can leave test data behind. Discard the isolated databases after the run.
+The Job starts suspended. Each index has two retries. If one index exhausts them, Kubernetes stops the Job. The default parallelism is two. Kubernetes 1.35 accepted the full plan in a server dry run. The full workload has not run.
+
+Build the benchmark image above for your nodes and push it to your registry. Set `BENCH_IMAGE` to the image with its registry digest and `BENCH_NS` to a disposable namespace with the benchmark Secret. These commands render and validate both plans without creating either Job.
+
+```sh
+set -e
+plans=$(mktemp -d)
+kubectl patch --local -f deploy/scale.yaml \
+  --patch-file deploy/scale-petabyte.patch.yaml -o yaml > "$plans/base.yaml"
+kubectl set image --local -f "$plans/base.yaml" \
+  benchmark="${BENCH_IMAGE:?}" -o yaml > "$plans/full.yaml"
+kubectl patch --local -f "$plans/full.yaml" \
+  -p '{"spec":{"completions":1,"parallelism":1}}' -o yaml > "$plans/pilot.yaml"
+for plan in pilot full; do
+  kubectl -n "${BENCH_NS:?}" create --dry-run=server -f "$plans/$plan.yaml"
+done
+```
+
+On the dedicated cluster, start with one 10 GB shard. Check both databases, free disk, WAL retention and elapsed time before choosing parallelism and a pod timeout for the full run. A dry run cannot check the Secret contents, image pull or available capacity.
+
+```sh
+job=$(kubectl -n "$BENCH_NS" create -f "$plans/pilot.yaml" -o name)
+kubectl -n "$BENCH_NS" patch "$job" -p '{"spec":{"suspend":false}}'
+kubectl -n "$BENCH_NS" get "$job" -o jsonpath='{.metadata.uid}{" "}{.status}'
+```
+
+After the pilot passes, use the same commands with `full.yaml` on the provisioned cluster. Archive logs throughout the run. Keep the Job UID, image digest, failed attempts, start and completion times. Require `Complete=True`, no failed indexes and `completedIndexes=0-99999`. Check one successful log per index for `verified_bytes=10000000000 rows=9765625`. Never count a replacement twice. Discard the isolated databases after the run.
 
 ## Large snapshot stream on a Mac
 
