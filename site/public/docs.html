@@ -17,9 +17,12 @@
         <a class="hidden text-muted hover:text-accent md:block" href="/#how">How it works</a>
         <a class="text-muted hover:text-accent max-[480px]:text-xs max-[380px]:hidden" href="/benchmarks">Benchmarks</a>
         <a class="text-muted hover:text-accent max-[640px]:hidden" href="/#faq">FAQ</a>
-        <button popovertarget="release" aria-label="Star on GitHub" class="group inline-flex h-10 items-center gap-2 rounded-xl border border-zinc-300 bg-white px-3 text-ink shadow-lift transition-shadow hover:border-zinc-400 motion-safe:active:scale-[.97]">
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.7" class="group-hover:fill-indigo-100 group-hover:text-accent motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover:-rotate-12 motion-safe:group-hover:scale-110"><path d="m12 2 3.1 6.4 7.1 1-5.1 5 1.2 7.1-6.3-3.3-6.3 3.3 1.2-7.1-5.1-5 7.1-1Z"/></svg>
-          <span class="hidden sm:block">Star on GitHub</span>
+        <button popovertarget="release" aria-label="Star on GitHub" class="repo">
+          <span aria-hidden="true" class="repo-icon">
+            <img src="/github.svg" alt="" width="20" height="20">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 2 3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5 1.2-7-5-5 7-1Z"/></svg>
+          </span>
+          <span class="hidden pr-3 sm:block">Star</span>
         </button>
         <div id="release" popover class="fixed bottom-auto left-auto right-[5vw] top-[68px] m-0 w-[min(90vw,320px)] rounded-2xl border border-line bg-white p-5 text-ink shadow-panel">
           <p class="font-semibold">Open source release planned</p>

@@ -124,3 +124,60 @@
   }
   .action:active { box-shadow: inset 0 2px 4px #18181b21; }
 }
+
+@layer components {
+  .repo {
+    @apply inline-flex items-center rounded-xl border border-black/15 bg-white shadow-lift;
+  }
+  .repo-icon { @apply relative grid size-[38px] place-items-center; }
+  .repo-icon > * { grid-area: 1/1; }
+  .repo-icon svg { color: #f9bb24; opacity: 0; }
+  .repo-icon::before, .repo-icon::after {
+    content: '';
+    position: absolute;
+    background: #e8a00b;
+    clip-path: polygon(50% 0, 65% 35%, 100% 50%, 65% 65%, 50% 100%, 35% 65%, 0 50%, 35% 35%);
+    opacity: 0;
+  }
+  .repo-icon::before { @apply right-1 top-1 size-2; }
+  .repo-icon::after { @apply bottom-1.5 left-1 size-1.5; }
+  .repo:is(:focus-visible, :has(+ :popover-open)) .repo-icon img { opacity: 0; }
+  .repo:is(:focus-visible, :has(+ :popover-open)) .repo-icon svg { opacity: 1; }
+  @media (hover: hover) {
+    .repo:hover .repo-icon img { opacity: 0; }
+    .repo:hover .repo-icon svg { opacity: 1; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .repo { transition: transform 140ms ease-out; }
+    .repo:active { transform: scale(.96); }
+    .hero h1, .hero h1 + p, .hero h1 + p + div, .hero > a {
+      animation: arrive 360ms cubic-bezier(.23,1,.32,1) backwards;
+    }
+    .hero h1 + p { animation-delay: 45ms; }
+    .hero h1 + p + div { animation-delay: 85ms; }
+    .hero > a { animation-delay: 120ms; }
+  }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .repo:not(:focus-visible) .repo-icon > * {
+      transition: transform 200ms ease-out, opacity 140ms, filter 170ms;
+    }
+    .repo:not(:focus-visible, :has(+ :popover-open), :hover) .repo-icon svg {
+      transform: rotate(-145deg) scale(.3);
+      filter: blur(3px);
+    }
+    .repo:hover .repo-icon img { transform: rotate(-60deg) scale(.3); filter: blur(3px); }
+    .repo:hover .repo-icon svg { transition: transform 320ms cubic-bezier(.2,1.5,.4,1), opacity 140ms, filter 150ms; }
+    .repo:hover .repo-icon::before, .repo:hover .repo-icon::after {
+      animation: twinkle 400ms 95ms ease-out both;
+    }
+    .repo:hover .repo-icon::after { animation-delay: 175ms; }
+  }
+  @keyframes arrive {
+    from { opacity: 0; transform: translateY(8px); }
+  }
+  @keyframes twinkle {
+    from { opacity: 0; transform: scale(.25) rotate(-70deg); }
+    50% { opacity: 1; transform: scale(1.2); }
+    to { opacity: 0; transform: scale(.65) rotate(55deg); }
+  }
+}
