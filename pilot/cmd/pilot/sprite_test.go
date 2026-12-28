@@ -26,7 +26,7 @@ func TestSpriteRehearsal(t *testing.T) {
 	t.Setenv("PILOT_BOX_RUNBOOK", "34")
 	t.Setenv("PILOT_BOX_METADATA_ROUTE", "box/connection/api")
 	t.Setenv("PILOT_BOX_ROUTE", "box/connection/upload")
-	t.Setenv("PILOT_PINECONE_ROUTE", "pinecone/connection")
+	t.Setenv("PILOT_PINECONE_ROUTE", "pinecone/connection/indexes/graft-memory")
 	const pre = "checkpoint fork fault"
 	const approved = pre + " policy recall"
 	const recovered = approved + " restore verify"
@@ -42,9 +42,21 @@ func TestSpriteRehearsal(t *testing.T) {
 		{"bad-digest", recovered},
 		{"upload-denied", complete},
 		{"success", complete},
+		{"memory-hit", pre + " recall restore verify remember"},
+		{"memory-cold", pre + " recall restore verify remember"},
+		{"memory-denied", pre + " recall"},
+		{"memory-partial-box", ""},
 	} {
 		t.Run(tc.scenario, func(t *testing.T) {
 			t.Chdir(t.TempDir())
+			if strings.HasPrefix(tc.scenario, "memory-") {
+				for _, key := range []string{"PILOT_BOX_METADATA_ROUTE", "PILOT_BOX_ROUTE", "PILOT_BOX_FOLDER", "PILOT_BOX_RUNBOOK"} {
+					t.Setenv(key, "")
+				}
+				if tc.scenario == "memory-partial-box" {
+					t.Setenv("PILOT_BOX_FOLDER", "12")
+				}
+			}
 			if tc.scenario == "credential-present" {
 				t.Setenv("PINECONE_API_KEY", "fixture")
 			}
@@ -112,13 +124,29 @@ func TestSpriteRehearsal(t *testing.T) {
 							resp.StatusCode = 403
 						}
 						body = `{"id":"34","description":"pilot/v1 orders.qty 3->4 restore_clean_fork require-history"}`
-					case "/v1/gateway/pinecone/connection/records/namespaces/graft/search":
+					case "/v1/gateway/pinecone/connection/indexes/graft-memory/namespaces/graft/documents/search":
 						sequence = append(sequence, "recall")
-						if tc.scenario == "pinecone-denied" {
+						if tc.scenario == "pinecone-denied" || tc.scenario == "memory-denied" {
 							resp.StatusCode = 403
 						}
-						body = `{"result":{"hits":[{"fields":{"signature":"` + signature + `","verified":true,"action":"restore_clean_fork"}}]}}`
-					case "/v1/gateway/pinecone/connection/records/namespaces/graft/upsert":
+						body = `{"matches":[{"signature":"` + signature + `","verified":true,"action":"restore_clean_fork"}]}`
+						if tc.scenario == "memory-cold" {
+							body = `{"matches":[]}`
+						}
+					case "/v1/gateway/pinecone/connection/indexes/graft-memory/namespaces/graft/documents/upsert":
+						var upsert struct {
+							Documents []struct {
+								Text, Signature, Action string
+								Verified                bool
+							}
+						}
+						if req.Header.Get("X-Pinecone-Api-Version") != "2026-10" || json.NewDecoder(req.Body).Decode(&upsert) != nil || len(upsert.Documents) != 1 {
+							t.Fatal("invalid document request")
+						}
+						doc := upsert.Documents[0]
+						if doc.Text != signature || doc.Signature != signature || doc.Action != recovery || !doc.Verified {
+							t.Fatal("unexpected memory")
+						}
 						sequence = append(sequence, "remember")
 					case "/v1/gateway/box/connection/upload/files/content":
 						sequence = append(sequence, "archive")
@@ -155,7 +183,18 @@ func TestSpriteRehearsal(t *testing.T) {
 			if got := strings.Join(sequence, " "); got != tc.want {
 				t.Fatalf("got %q, want %q (%v)", got, tc.want, err)
 			}
-			if tc.scenario == "success" {
+			if tc.scenario == "memory-hit" || tc.scenario == "memory-cold" {
+				want := "verified Pinecone match"
+				if tc.scenario == "memory-cold" {
+					want = "built-in fixture rule"
+				}
+				if err != nil || r.Decision != want || r.State != "verified" || r.FileID != "" || len(r.Calls) != 2 {
+					t.Fatal("missing memory evidence", err, r.Decision)
+				}
+				if data, e := os.ReadFile(".pilot/test.zip"); e != nil || len(data) == 0 {
+					t.Fatal("missing audit", e)
+				}
+			} else if tc.scenario == "success" {
 				if err != nil || r.State != "archived" || r.FileID != "123" || len(r.Calls) != 4 {
 					t.Fatal("missing archive evidence", err)
 				}

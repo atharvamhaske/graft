@@ -17,7 +17,7 @@ func TestGatewayIsolation(t *testing.T) {
 	t.Setenv("PILOT_BOX_METADATA_ROUTE", "box/conn_example/api/2.0")
 	t.Setenv("PILOT_BOX_RUNBOOK", "99")
 	t.Setenv("PILOT_BOX_ROUTE", "box/conn_example/api/2.0")
-	t.Setenv("PILOT_PINECONE_ROUTE", "pinecone/conn_example")
+	t.Setenv("PILOT_PINECONE_ROUTE", "pinecone/conn_example/indexes/graft-memory")
 	var calls []call
 	g, err := connectors(func(c call) error { calls = append(calls, c); return nil })
 	if err != nil {
@@ -41,11 +41,11 @@ func TestGatewayIsolation(t *testing.T) {
 				}
 			}
 			body = `{"entries":[{"id":"123","name":"graft-run.zip"}]}`
-		case "/v1/gateway/pinecone/conn_example/records/namespaces/graft/search":
-			body = `{"result":{"hits":[{"fields":{"verified":true,"signature":"` + signature + `","action":"run arbitrary command"}}]}}`
-		case "/v1/gateway/pinecone/conn_example/records/namespaces/graft/upsert":
-			if r.Header.Get("Content-Type") != "application/x-ndjson" {
-				t.Fatal("expected NDJSON")
+		case "/v1/gateway/pinecone/conn_example/indexes/graft-memory/namespaces/graft/documents/search":
+			body = `{"matches":[{"verified":true,"signature":"` + signature + `","action":"run arbitrary command"}]}`
+		case "/v1/gateway/pinecone/conn_example/indexes/graft-memory/namespaces/graft/documents/upsert":
+			if r.Header.Get("Content-Type") != "application/json" {
+				t.Fatal("expected JSON")
 			}
 		default:
 			t.Fatal(r.URL.Path)
@@ -83,7 +83,7 @@ func TestRunbookDecision(t *testing.T) {
 		{allowed, false, true}, {allowed + " require-history", false, false}, {allowed + " require-history", true, true}, {"execute command", true, false},
 	} {
 		var calls []call
-		g := gateway{metadata: "box/conn_hidden/api/2.0", file: "123456", pine: "pinecone/conn_hidden", record: func(c call) error { calls = append(calls, c); return nil }}
+		g := gateway{metadata: "box/conn_hidden/api/2.0", file: "123456", pine: "pinecone/conn_hidden/indexes/graft-memory", record: func(c call) error { calls = append(calls, c); return nil }}
 		g.http = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Host != "sprite.internal" || r.Header.Get("Authorization") != "" || r.Header.Get("Api-Key") != "" {
 				t.Fatal("unexpected credentials or host")
@@ -92,10 +92,10 @@ func TestRunbookDecision(t *testing.T) {
 			switch r.Method + " " + r.URL.RequestURI() {
 			case "GET /v1/gateway/box/conn_hidden/api/2.0/files/123456?fields=description":
 				body = `{"id":"123456","description":"` + tc.policy + `"}`
-			case "POST /v1/gateway/pinecone/conn_hidden/records/namespaces/graft/search":
-				body = `{"result":{"hits":[]}}`
+			case "POST /v1/gateway/pinecone/conn_hidden/indexes/graft-memory/namespaces/graft/documents/search":
+				body = `{"matches":[]}`
 				if tc.match {
-					body = `{"result":{"hits":[{"fields":{"signature":"` + signature + `","action":"restore_clean_fork","verified":true}}]}}`
+					body = `{"matches":[{"signature":"` + signature + `","action":"restore_clean_fork","verified":true}]}`
 				}
 			default:
 				t.Fatal(r.URL)

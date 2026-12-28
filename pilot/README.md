@@ -8,6 +8,8 @@ Built for Fly.io Hack-mas 2026. Pilot uses the Graft engine from this checkout. 
 
 Use disposable fixtures only. Never connect the fault injector to a production database.
 
+[Sprite setup](SPRITES.md) uses Pinecone to remember verified recoveries. Download signed audits directly from the dashboard. The recorded run above predates the connector.
+
 ## Reproduce locally
 
 With Go 1.27.4, Make and Docker installed, start at the Graft repository root. Run all subsequent commands inside `pilot/`.

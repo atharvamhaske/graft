@@ -127,6 +127,9 @@ func (r *report) rehearse(ctx context.Context, run trial.Run) (err error) {
 		if err = g.remember(ctx, r.ID); err != nil {
 			return err
 		}
+		if g.box == "" {
+			return nil
+		}
 		r.FileID, err = g.archive(ctx, r.ID, data)
 		if err != nil {
 			return fmt.Errorf("archive: %w", err)

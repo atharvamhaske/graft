@@ -37,15 +37,24 @@ func connectors(record func(call) error) (*gateway, error) {
 	g := &gateway{box: os.Getenv("PILOT_BOX_ROUTE"), folder: os.Getenv("PILOT_BOX_FOLDER"), pine: os.Getenv("PILOT_PINECONE_ROUTE"), http: privateClient, record: record}
 	g.metadata = os.Getenv("PILOT_BOX_METADATA_ROUTE")
 	g.file = os.Getenv("PILOT_BOX_RUNBOOK")
-	if g.file == "" || strings.Trim(g.file, "0123456789") != "" {
-		return nil, errors.New("PILOT_BOX_RUNBOOK must be numeric")
-	}
-	if g.folder == "" || strings.Trim(g.folder, "0123456789") != "" {
-		return nil, errors.New("PILOT_BOX_FOLDER must be numeric")
+	useBox := g.box != "" || g.metadata != "" || g.file != "" || g.folder != ""
+	if useBox {
+		if g.file == "" || strings.Trim(g.file, "0123456789") != "" {
+			return nil, errors.New("PILOT_BOX_RUNBOOK must be numeric")
+		}
+		if g.folder == "" || strings.Trim(g.folder, "0123456789") != "" {
+			return nil, errors.New("PILOT_BOX_FOLDER must be numeric")
+		}
 	}
 	for _, endpoint := range []struct{ provider, route string }{{"box", g.box}, {"box", g.metadata}, {"pinecone", g.pine}} {
 		provider, route := endpoint.provider, endpoint.route
+		if provider == "box" && !useBox {
+			continue
+		}
 		parts := strings.Split(route, "/")
+		if provider == "pinecone" && (len(parts) != 4 || parts[2] != "indexes") {
+			return nil, errors.New("expected pinecone/<connection>/indexes/<index>")
+		}
 		if len(parts) < 2 || parts[0] != provider {
 			return nil, fmt.Errorf("expected %s connector route", provider)
 		}
@@ -70,7 +79,7 @@ func (g *gateway) request(ctx context.Context, method, route, path, kind string,
 		req.Header.Set("Content-Type", kind)
 	}
 	if provider == "pinecone" {
-		req.Header.Set("X-Pinecone-Api-Version", "2025-10")
+		req.Header.Set("X-Pinecone-Api-Version", "2026-10")
 	}
 	_, rest, _ := strings.Cut(route, "/")
 	_, suffix, _ := strings.Cut(rest, "/")
@@ -134,30 +143,29 @@ func (g *gateway) archive(ctx context.Context, id string, data []byte) (string, 
 }
 
 func (g *gateway) recall(ctx context.Context) (bool, error) {
-	query := map[string]any{"query": map[string]any{"inputs": map[string]string{"text": signature}, "top_k": 3}, "fields": []string{"signature", "action", "verified"}}
+	query := map[string]any{
+		"score_by":       []map[string]any{{"type": "embed", "fields": []string{"text"}, "query": signature}},
+		"top_k":          3,
+		"include_fields": []string{"signature", "action", "verified"},
+	}
 	data, err := json.Marshal(query)
 	if err != nil {
 		return false, err
 	}
-	raw, err := g.request(ctx, http.MethodPost, g.pine, "/records/namespaces/graft/search", "application/json", data)
+	raw, err := g.request(ctx, http.MethodPost, g.pine, "/namespaces/graft/documents/search", "application/json", data)
 	if err != nil {
 		return false, err
 	}
 	var result struct {
-		Result struct {
-			Hits []struct {
-				Fields struct {
-					Signature, Action string
-					Verified          bool
-				}
-			}
+		Matches []struct {
+			Signature, Action string
+			Verified          bool
 		}
 	}
-	if json.Unmarshal(raw, &result) != nil || result.Result.Hits == nil {
+	if json.Unmarshal(raw, &result) != nil || result.Matches == nil {
 		return false, errors.New("invalid Pinecone search result")
 	}
-	for _, hit := range result.Result.Hits {
-		f := hit.Fields
+	for _, f := range result.Matches {
 		if f.Signature == signature && f.Verified && f.Action == recovery {
 			return true, nil
 		}
@@ -166,32 +174,42 @@ func (g *gateway) recall(ctx context.Context) (bool, error) {
 }
 
 func (g *gateway) remember(ctx context.Context, id string) error {
-	data, err := json.Marshal(map[string]any{"_id": id, "text": signature, "signature": signature, "verified": true, "action": recovery})
+	data, err := json.Marshal(map[string]any{"documents": []map[string]any{{"_id": id, "text": signature, "signature": signature, "verified": true, "action": recovery}}})
 	if err != nil {
 		return err
 	}
-	_, err = g.request(ctx, http.MethodPost, g.pine, "/records/namespaces/graft/upsert", "application/x-ndjson", append(data, '\n'))
+	_, err = g.request(ctx, http.MethodPost, g.pine, "/namespaces/graft/documents/upsert", "application/json", data)
 	return err
 }
 
-// Box controls whether a new incident can use the built-in recovery.
+// A configured Box policy must authorize recovery before looking up history.
 // Neither provider can supply commands, database targets or checkpoint IDs.
 func (g *gateway) decide(ctx context.Context) (string, error) {
-	raw, err := g.request(ctx, http.MethodGet, g.metadata, "/files/"+g.file+"?fields=description", "", nil)
-	if err != nil {
-		return "", err
-	}
-	var file struct{ ID, Description string }
-	if json.Unmarshal(raw, &file) != nil || file.ID != g.file {
-		return "", errors.New("unconfirmed Box runbook")
-	}
 	const policy = "pilot/v1 orders.qty 3->4 restore_clean_fork"
-	if file.Description != policy && file.Description != policy+" require-history" {
-		return "", errors.New("Box runbook does not authorize this recovery")
+	var file struct{ ID, Description string }
+	if g.metadata != "" {
+		raw, err := g.request(ctx, http.MethodGet, g.metadata, "/files/"+g.file+"?fields=description", "", nil)
+		if err != nil {
+			return "", err
+		}
+
+		if json.Unmarshal(raw, &file) != nil || file.ID != g.file {
+			return "", errors.New("unconfirmed Box runbook")
+		}
+
+		if file.Description != policy && file.Description != policy+" require-history" {
+			return "", errors.New("Box runbook does not authorize this recovery")
+		}
 	}
 	found, err := g.recall(ctx)
 	if err != nil {
 		return "", err
+	}
+	if g.metadata == "" {
+		if found {
+			return "verified Pinecone match", nil
+		}
+		return "built-in fixture rule", nil
 	}
 	if found {
 		return "Box policy and verified Pinecone match", nil
