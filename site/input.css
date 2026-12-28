@@ -147,8 +147,8 @@
   }
   .repo-icon::before { @apply right-1 top-1 size-2; }
   .repo-icon::after { @apply bottom-1.5 left-1 size-1.5; }
-  .repo:is(:focus-visible, :has(+ :popover-open)) .repo-icon img { opacity: 0; }
-  .repo:is(:focus-visible, :has(+ :popover-open)) .repo-icon svg { opacity: 1; }
+  .repo:focus-visible .repo-icon img { opacity: 0; }
+  .repo:focus-visible .repo-icon svg { opacity: 1; }
   @media (hover: hover) {
     .repo:hover .repo-icon img { opacity: 0; }
     .repo:hover .repo-icon svg { opacity: 1; }
@@ -167,7 +167,7 @@
     .repo:not(:focus-visible) .repo-icon > * {
       transition: transform 200ms ease-out, opacity 140ms, filter 170ms;
     }
-    .repo:not(:focus-visible, :has(+ :popover-open), :hover) .repo-icon svg {
+    .repo:not(:focus-visible, :hover) .repo-icon svg {
       transform: rotate(-145deg) scale(.3);
       filter: blur(3px);
     }
