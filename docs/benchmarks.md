@@ -79,6 +79,16 @@ With all three test connection variables set, run `go test -run '^$' -bench '^Be
 
 On the Apple M5 setup below, wire replay averaged 3.316 s and direct replay averaged 0.482 s. Cumulative Go allocations rose from 51.2 to 56.8 MB per iteration. These results depend on the change volume, collection size and document shape.
 
+### Source journal recovery
+
+We interrupted a local FerretDB 1.24 copy after 50,000 rows had committed in batches of 2,000. The next order had a string in its integer quantity field. The final table stayed hidden.
+
+While Graft was stopped, we updated 1,200 orders, deleted 200, fixed the invalid quantity and inserted one ID below the checkpoint. We killed a backend process in the disposable source PostgreSQL 16 instance. PostgreSQL restarted its workers and replayed WAL. All 1,402 journal entries survived.
+
+Graft resumed with the direct reader and verified through FerretDB. A full join against a fresh wire copy found 49,802 rows and zero differences in IDs, BSON, JSON text or quantities. Graft removed the checkpoint and journal. This exercise covered a process crash on local storage. It did not simulate volume loss.
+
+With all three [test connections](#checks) set, run `go test -race -count=1 -run '^Test(CaptureDriftAtCutover|ResumeCapture|CutoverWriter)$' .` to check trigger changes, an unlogged journal, retries and queued writes. These tests leave PostgreSQL running.
+
 ### What happens to writes during cutover?
 
 Graft locks the source while it checks the copy and publishes the table. An insert queued behind that lock took 22.85 seconds in a local run with 238,155 rows. That measures one client's wait and insert, including 12 ms of test setup. The insert reached FerretDB after publication, so the new table did not contain it.

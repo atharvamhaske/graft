@@ -197,9 +197,11 @@ Set `GRAFT_READER=postgres` for an experimental direct initial scan. Each worker
 
 Graft installs a trigger that journals changed IDs in the source database. Inserts, updates and deletes incur an extra write and can fail if the journal cannot be written. Keep the collection and its schema intact. Changed IDs must be int32, int64, string or ObjectID.
 
-During final reconciliation and full verification a PostgreSQL SHARE lock blocks writes to the source collection. The result is a point-in-time copy. Writes queued behind the lock can commit after it releases and are outside the copy. Stop application writes before cutover if switching databases.
+At cutover, Graft takes PostgreSQL SHARE locks on the collection and its change journal. It checks that both tables are logged and that the trigger still captures every insert, update and delete. These locks block writes through reconciliation, verification and publication. The result is a point-in-time copy. Writes queued behind the lock can commit after it releases and are outside the copy. Stop application writes before cutover if switching databases.
 
 With `GRAFT_BATCH_ROWS`, use a single ID type. The trigger, function and journal persist across failures and keep recording writes while Graft is offline. Monitor source disk use. Resume with the same three connection URLs, target and mappings. Graft resumes the scan after the checkpoint, replays changed IDs including those below the checkpoint, then verifies the final count and contents. The reported rows and bytes cover the current scan only.
+
+If the journal became unlogged or the trigger changed, stop and investigate before retrying. Restoring the settings cannot recover changes that went unrecorded. If you cannot establish that capture stayed intact, pause writes and start a fresh copy to a new target. See the [source recovery test](benchmarks.md#source-journal-recovery).
 
 Successful publication removes the capture objects. If cleanup fails, follow the [commit retry steps](#if-the-connection-drops-during-commit). Never disable or delete capture objects during a migration. An abandoned migration keeps journaling until its trigger, function and table are removed.
 
