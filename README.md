@@ -2,7 +2,7 @@
 
 # Graft
 
-Copy one write-paused FerretDB collection into a new PostgreSQL table.
+Copy one FerretDB collection into a new PostgreSQL table. The default mode requires paused writes.
 
 Set `FERRETDB_URI` and `DATABASE_URL` in the environment. Pause writes before starting and keep them paused through verification. Graft cannot enforce this. The verification scan cannot protect against writes that arrive after it reads a document.
 
@@ -33,6 +33,21 @@ Use a single BSON type for all `_id` values (ObjectID, string, int32 or int64). 
 Keep writes paused across retries. Leave the staging table and checkpoint untouched. Graft verifies all rows including previous batches, renames the table and moves the checkpoint to `public.graft_completions` in one transaction. A failed batch leaves prior batches staged for recovery.
 
 If a retry finds the published table, Graft checks its PostgreSQL object ID, migration signature and expected count, then verifies all rows against the paused source. A successful retry reports zero newly copied rows. Existing tables without a matching completion record are refused. Keep the completion record while retries are possible.
+
+## Experimental online copy
+
+For FerretDB 1.24 with the PostgreSQL backend, set `GRAFT_SOURCE_PG` to the direct connection URL for the same source database. Use a dedicated connection and the same PostgreSQL role for Graft and all writers. That role needs permission to create tables in public, temporary functions and a trigger on the collection. Test on a disposable copy first. This mode depends on the 1.24 storage layout.
+
+```sh
+unset GRAFT_BATCH_ROWS
+go run . shop orders orders_import customer:text qty:bigint
+```
+
+Graft installs a trigger that journals changed IDs in the source database. Inserts, updates and deletes incur an extra write and can fail if the journal cannot be written. Keep the collection and its schema intact. Changed IDs must be int32, int64, string or ObjectID.
+
+During final reconciliation and full verification a PostgreSQL SHARE lock blocks writes to the source collection. The result is a point-in-time copy. Writes queued behind the lock can commit after it releases and are outside the copy. Stop application writes before cutover if switching databases. This mode uses one destination transaction and has no continuous replication or resume support.
+
+Normal cleanup removes the trigger and journal. After a hard kill, confirm the source session and trigger are gone before removing its orphaned `public.graft_changes_<id>` journal. Restart with a fresh copy. Set `GRAFT_TEST_SOURCE_PG` alongside the test connection variables to exercise capture against a disposable PostgreSQL-backed source.
 
 ## Checks
 

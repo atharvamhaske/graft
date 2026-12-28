@@ -61,6 +61,9 @@ func integrationSource(t testing.TB) (*mongo.Collection, *pgx.Conn) {
 }
 
 func TestRollback(t *testing.T) {
+	if os.Getenv("GRAFT_TEST_SOURCE_PG") != "" {
+		t.Skip("oversized ID fixture requires SQLite-backed FerretDB, PostgreSQL rejects it on insert")
+	}
 	coll, conn := integrationSource(t)
 	ctx, name := t.Context(), coll.Name()
 	// An incompressible key larger than a PostgreSQL btree entry fails during COPY.

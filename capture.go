@@ -1,0 +1,148 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+)
+
+type capture struct {
+	conn                     *pgx.Conn
+	source, journal, trigger string
+	lock                     pgx.Tx
+}
+
+func startCapture(ctx context.Context, url, db, collection, role string) (*capture, error) {
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	name := "graft_changes_" + bson.NewObjectID().Hex()
+	c := &capture{conn: conn, journal: pgx.Identifier{"public", name}.Sanitize(), trigger: pgx.Identifier{name}.Sanitize()}
+	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		var sameRole bool
+		if err := tx.QueryRow(ctx, "SELECT current_user::text=$1", role).Scan(&sameRole); err != nil {
+			return err
+		}
+		if !sameRole {
+			return fmt.Errorf("source PostgreSQL and FerretDB roles must match")
+		}
+		metadata := pgx.Identifier{db, "_ferretdb_database_metadata"}.Sanitize()
+		var physical string
+		if err := tx.QueryRow(ctx, "SELECT _jsonb->>'table' FROM "+metadata+" WHERE _jsonb->>'_id'=$1", collection).Scan(&physical); err != nil {
+			return fmt.Errorf("resolve FerretDB collection: %w", err)
+		}
+		c.source = pgx.Identifier{db, physical}.Sanitize()
+		// A session-local function removes its dependent trigger on disconnect.
+		_, err := tx.Exec(ctx, `CREATE TABLE `+c.journal+` (kind text, value text);
+ CREATE FUNCTION pg_temp.graft_changed() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+ DECLARE doc jsonb;
+ BEGIN
+ IF TG_OP='DELETE' THEN doc:=OLD._jsonb; ELSE doc:=NEW._jsonb; END IF;
+ INSERT INTO `+c.journal+` VALUES (doc#>>'{$s,p,_id,t}',doc->>'_id');
+ RETURN NULL;
+ END $$;
+ CREATE TRIGGER `+c.trigger+` AFTER INSERT OR UPDATE OR DELETE ON `+c.source+`
+ FOR EACH ROW EXECUTE FUNCTION pg_temp.graft_changed()`)
+		return err
+	})
+	if err != nil {
+		conn.Close(context.Background())
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *capture) close() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	defer c.conn.Close(context.Background())
+	if c.lock != nil {
+		if err := c.lock.Rollback(ctx); err != nil {
+			return err
+		}
+	}
+	_, err := c.conn.Exec(ctx, "DROP TRIGGER IF EXISTS "+c.trigger+" ON "+c.source+"; DROP TABLE "+c.journal)
+	return err
+}
+
+func changedID(kind, value string) (any, error) {
+	switch kind {
+	case "string":
+		return value, nil
+	case "int":
+		n, err := strconv.ParseInt(value, 10, 32)
+		return int32(n), err
+	case "long":
+		return strconv.ParseInt(value, 10, 64)
+	case "objectId":
+		return bson.ObjectIDFromHex(value)
+	default:
+		return nil, fmt.Errorf("unsupported changed _id type %q", kind)
+	}
+}
+
+func (c *capture) reconcile(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Collection, fields []string, cols []column) error {
+	lock, err := c.conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	c.lock = lock
+	if _, err := lock.Exec(ctx, "LOCK TABLE "+c.source+" IN SHARE MODE"); err != nil {
+		return err
+	}
+	rows, err := lock.Query(ctx, "SELECT DISTINCT kind,value FROM "+c.journal)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	encoder := newRowEncoder()
+	for {
+		ids := make(bson.A, 0, 512)
+		keys := make([][]byte, 0, cap(ids))
+		for len(ids) < cap(ids) && rows.Next() {
+			var kind, value string
+			if err := rows.Scan(&kind, &value); err != nil {
+				return err
+			}
+			id, err := changedID(kind, value)
+			if err != nil {
+				return err
+			}
+			typ, raw, err := bson.MarshalValue(id)
+			if err != nil {
+				return err
+			}
+			keys = append(keys, append([]byte{byte(typ)}, raw...))
+			ids = append(ids, id)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM "+table.Sanitize()+" WHERE id=ANY($1::bytea[])", keys); err != nil {
+			return err
+		}
+		cursor, err := coll.Find(ctx, bson.M{"_id": bson.M{"$in": ids}})
+		if err != nil {
+			return err
+		}
+		_, err = tx.CopyFrom(ctx, table, fields, pgx.CopyFromFunc(func() ([]any, error) {
+			if !cursor.Next(ctx) {
+				return nil, cursor.Err()
+			}
+			return encoder.documentRow(cursor.Current, cols...)
+		}))
+		cursor.Close(ctx)
+		if err != nil {
+			return err
+		}
+	}
+}

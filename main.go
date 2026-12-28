@@ -51,7 +51,12 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			return 0, 0, fmt.Errorf("GRAFT_BATCH_ROWS must be a positive integer")
 		}
 	}
-	client, err := mongo.Connect(options.Client().ApplyURI(os.Getenv("FERRETDB_URI")))
+	liveURL := os.Getenv("GRAFT_SOURCE_PG")
+	if liveURL != "" && batch > 0 {
+		return 0, 0, fmt.Errorf("GRAFT_SOURCE_PG requires a single transaction, unset GRAFT_BATCH_ROWS")
+	}
+	clientOptions := options.Client().ApplyURI(os.Getenv("FERRETDB_URI"))
+	client, err := mongo.Connect(clientOptions)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -107,6 +112,21 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			filter = bson.D{{Key: "_id", Value: bson.M{"$gt": key}}}
 		}
 	}
+	var changes *capture
+	if liveURL != "" {
+		if clientOptions.Auth == nil || clientOptions.Auth.Username == "" {
+			return 0, 0, fmt.Errorf("live capture requires the FerretDB backend role in FERRETDB_URI")
+		}
+		changes, err = startCapture(ctx, liveURL, db, collection, clientOptions.Auth.Username)
+		if err != nil {
+			return 0, 0, err
+		}
+		defer func() {
+			if err := changes.close(); err != nil {
+				log.Printf("capture cleanup failed for %s: %v", changes.journal, err)
+			}
+		}()
+	}
 	cursor, err := coll.Find(ctx, filter, find)
 	if err != nil {
 		return 0, 0, err
@@ -159,12 +179,26 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 				return err
 			}
 			count += n
-			if copied+count > expected || (done && copied+count != expected) {
+			if changes != nil {
+				if err := changes.reconcile(ctx, tx, table, coll, fields, cols); err != nil {
+					return err
+				}
+				expected, err = coll.CountDocuments(ctx, bson.D{})
+				if err != nil {
+					return err
+				}
+			} else if copied+count > expected || (done && copied+count != expected) {
 				return fmt.Errorf("copied %d rows, expected %d", copied+count, expected)
 			}
 			if done {
 				if err := verify(ctx, tx, table, coll, cols, expected, nil); err != nil {
 					return fmt.Errorf("verification failed: %w", err)
+				}
+				if changes != nil {
+					count = expected
+					// Fail if the source session lost the cutover lock during verification.
+					_, err := changes.lock.Exec(ctx, "SELECT 1")
+					return err
 				}
 				if batch > 0 {
 					return publish(ctx, tx, table, name)
