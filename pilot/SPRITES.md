@@ -6,7 +6,17 @@ Run workstation commands from the `pilot/` directory of the Graft checkout.
 
 ## Check access first
 
-Use a Fly CLI authenticated on your workstation. Check `fly billing credits -o personal` and `fly sprites list -o personal`. Stop if the account is restricted, the available credit is zero or you cannot keep the rehearsal within the approved credit. The deployment uses two persistent Sprites, one temporary fork and one short-lived private Machine.
+Check the personal organization from an authenticated workstation.
+
+```sh
+fly billing show -o personal
+fly billing credits -o personal
+fly sprites list -o personal
+```
+
+Check the active plan and remaining allowance in the Fly dashboard. Purchased credit and included usage are separate. Adding a card to Developer does not put the organization on Free. On the [Free plan](https://docs.fly.io/about/free-plan), exceeding the monthly allowance with a card triggers a switch to Developer and charges for the full month. The allowance is not a spending cap. Stop if access is restricted or the rehearsal could exceed the approved credit.
+
+Pilot needs all three Free plan Sprite slots for the template, agent and temporary fork. Wait for any previous fork to finish deleting before starting the next run.
 
 ## Prepare the template
 
@@ -57,7 +67,7 @@ Keep the URL private during setup. Only publish the sanitized view once reviewed
 
 Create a dedicated Fly app with no public services or public IP. Supply PILOT_ORG and a scoped SPRITE_TOKEN to that Machine alone using Fly secrets. Build Dockerfile.controller from `pilot/` with Linux amd64 and use fly.controller.toml. Connect the agent via the [Fly private network connector](https://docs.fly.io/sprites/sprites-2/fly-private-network/) to only the controller on TCP 8081. The controller trusts the organization's private network. Run it in an isolated network without untrusted peers.
 
-Start exactly one controller Machine per run. It accepts a single ordered sequence for four minutes and never accepts a user-selected command or target. From the agent's /opt/pilot directory with the settings above, run `./pilot sprite`. The controller checkpoints the cold template, creates a random fork and takes a fresh checkpoint on it. Only this fork is eligible for restore and cleanup. No Fly control token enters either Sprite.
+Start exactly one controller Machine per run. For a new app use `fly deploy --ha=false --config fly.controller.toml --app "$CONTROLLER_APP"` to avoid a second Machine. Check the count with `fly machines list --app "$CONTROLLER_APP"` before running the agent. It accepts a single ordered sequence for four minutes and never accepts a user-selected command or target. From the agent's /opt/pilot directory with the settings above, run `./pilot sprite`. The controller checkpoints the cold template, creates a random fork and takes a fresh checkpoint on it. Only this fork is eligible for restore and cleanup. No Fly control token enters either Sprite.
 
 The controller checks the Sprite name and checkpoint ID in the Fly restore receipt. The fault phase creates a `.pilot-fault` directory after the checkpoint. If it survives the restore, the fixture refuses to start PostgreSQL. Investigate the failed restore and discard the disposable fork. Never delete the marker to force a retry.
 
