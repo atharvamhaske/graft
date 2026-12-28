@@ -15,6 +15,9 @@ func TestPartitionCount(t *testing.T) {
 		if _, _, err := migrate(t.Context(), "shop", "orders", "orders"); err == nil || !strings.Contains(err.Error(), "GRAFT_PARTITIONS") {
 			t.Fatalf("accepted %q: %v", value, err)
 		}
+		if err := (snapshot{}).restore(t.Context(), "orders", nil); err == nil || !strings.Contains(err.Error(), "GRAFT_PARTITIONS") {
+			t.Fatalf("restore accepted %q: %v", value, err)
+		}
 	}
 }
 

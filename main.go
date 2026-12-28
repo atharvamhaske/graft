@@ -93,12 +93,9 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	if err != nil {
 		return 0, 0, err
 	}
-	partitions := 1
-	if value, ok := os.LookupEnv("GRAFT_PARTITIONS"); ok {
-		partitions, err = strconv.Atoi(value)
-		if err != nil || partitions < 1 || partitions > 1024 {
-			return 0, 0, fmt.Errorf("GRAFT_PARTITIONS must be between 1 and 1024")
-		}
+	partitions, err := partitionCount()
+	if err != nil {
+		return 0, 0, err
 	}
 	var batch int64
 	if value, ok := os.LookupEnv("GRAFT_BATCH_ROWS"); ok {
@@ -230,9 +227,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		if role != "" {
 			parts = append(parts, "distributed")
 		}
-		if partitions > 1 {
-			parts = append(parts, "partitions", strconv.Itoa(partitions))
-		}
+		parts = schema.signatureParts(parts)
 		signature := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 		if role == "worker" {
 			return plan.work(ctx, conn, name, signature[:])

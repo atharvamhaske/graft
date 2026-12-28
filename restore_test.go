@@ -8,6 +8,8 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,6 +102,16 @@ func TestRestoreDownloadFailure(t *testing.T) {
 }
 
 func TestRestoreMissingChunkResume(t *testing.T) {
+	for _, count := range []int{1, 8} {
+		t.Run(strconv.Itoa(count), func(t *testing.T) {
+			t.Setenv("GRAFT_PARTITIONS", strconv.Itoa(count))
+			checkRestoreResume(t, count)
+		})
+	}
+}
+
+func checkRestoreResume(t *testing.T, count int) {
+	t.Helper()
 	prefix, dsn := os.Getenv("GRAFT_TEST_S3_URI"), os.Getenv("GRAFT_TEST_DATABASE_URL")
 	if prefix == "" || dsn == "" {
 		t.Skip("set GRAFT_TEST_S3_URI and GRAFT_TEST_DATABASE_URL for a disposable restore")
@@ -164,11 +176,35 @@ func TestRestoreMissingChunkResume(t *testing.T) {
 	if err := conn.QueryRow(ctx, "SELECT count(*)=1 AND min(qty)=1 FROM "+pgx.Identifier{"public", stage}.Sanitize()).Scan(&first); err != nil || !first {
 		t.Fatalf("unexpected staging contents: %v", err)
 	}
+	checkLayout := func(relation string) {
+		t.Helper()
+		var ok bool
+		err := conn.QueryRow(ctx, `SELECT CASE WHEN $2::int=1 THEN relkind='r' ELSE relkind='p' AND
+   (SELECT count(*) FROM pg_partition_tree(oid) WHERE isleaf)=$2::int END
+   FROM pg_class WHERE oid=to_regclass($1)`, relation, count).Scan(&ok)
+		if err != nil || !ok {
+			t.Fatalf("expected %d partition(s) in %s: %v", count, relation, err)
+		}
+	}
+	checkLayout(pgx.Identifier{"public", stage}.Sanitize())
+	t.Setenv("GRAFT_PARTITIONS", "4")
+	if err := s.restore(ctx, name, cols); err == nil || !strings.Contains(err.Error(), "checkpoint mismatch") {
+		t.Fatalf("changed layout on resume: %v", err)
+	}
+	t.Setenv("GRAFT_PARTITIONS", strconv.Itoa(count))
 	if err := s.upload(ctx, 1, missing); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.restore(ctx, name, cols); err != nil {
 		t.Fatal(err)
+	}
+	checkLayout(table)
+	if err := s.restore(ctx, name, cols); err != nil {
+		t.Fatalf("published retry: %v", err)
+	}
+	t.Setenv("GRAFT_PARTITIONS", "4")
+	if err := s.restore(ctx, name, cols); err == nil || !strings.Contains(err.Error(), "matching completion record") {
+		t.Fatalf("changed layout after publication: %v", err)
 	}
 	var ok bool
 	if err := conn.QueryRow(ctx, "SELECT count(*)=3 AND sum(qty)=6 AND NOT EXISTS (SELECT FROM public.graft_checkpoints WHERE target=$1) FROM "+table, name).Scan(&ok); err != nil || !ok {

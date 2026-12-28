@@ -3,15 +3,36 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
+func partitionCount() (int, error) {
+	value, ok := os.LookupEnv("GRAFT_PARTITIONS")
+	if !ok {
+		return 1, nil
+	}
+	n, err := strconv.Atoi(value)
+	if err != nil || n < 1 || n > 1024 {
+		return 0, fmt.Errorf("GRAFT_PARTITIONS must be between 1 and 1024")
+	}
+	return n, nil
+}
+
 type targetSchema struct {
 	columns    string
 	partitions int
+}
+
+func (s targetSchema) signatureParts(parts []string) []string {
+	// Preserve checkpoints written before partitioning was supported.
+	if s.partitions == 1 {
+		return parts
+	}
+	return append(parts, "partitions", strconv.Itoa(s.partitions))
 }
 
 func (s targetSchema) create(ctx context.Context, tx pgx.Tx, table pgx.Identifier) error {

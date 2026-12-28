@@ -108,6 +108,11 @@ func (s snapshot) restore(ctx context.Context, name string, specs []string) erro
 	if err != nil {
 		return err
 	}
+	partitions, err := partitionCount()
+	if err != nil {
+		return err
+	}
+	fields, schema := copySchema(cols, partitions)
 	data, err := s.store.get(ctx, s.prefix+"/manifest.json", 64<<10)
 	if err != nil {
 		return fmt.Errorf("read completed snapshot: %w", err)
@@ -121,7 +126,8 @@ func (s snapshot) restore(ctx context.Context, name string, specs []string) erro
 		return errors.New("invalid snapshot manifest")
 	}
 	parts := []string{"s3-restore-v1", s.store.bucket, s.prefix, string(data)}
-	signature := sha256.Sum256([]byte(strings.Join(append(parts, specs...), "\x00")))
+	parts = schema.signatureParts(append(parts, specs...))
+	signature := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	conn, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
 		return err
@@ -133,7 +139,6 @@ func (s snapshot) restore(ctx context.Context, name string, specs []string) erro
 	if err := reserveTarget(ctx, conn, name, true); err != nil {
 		return err
 	}
-	fields, schema := copySchema(cols, 1)
 	table, copied, key, err := checkpoint(ctx, conn, name, schema, signature[:], m.Rows, false)
 	if err != nil {
 		return err
