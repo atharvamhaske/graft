@@ -32,13 +32,13 @@ func (d dashboard) restore(w http.ResponseWriter, r *http.Request) {
 	}
 	var list migrationList
 	if err := d.list(r.Context(), "graftmigrations", &list); err != nil {
-		http.Error(w, "Could not check the selected stage. Check kubectl access.", 502)
+		http.Error(w, "Could not check the selected stage. Check kubectl access.", http.StatusBadGateway)
 		return
 	}
 	ready := false
 	for _, item := range list.Items {
 		if item.Spec.Table == table {
-			http.Error(w, "A migration already uses this table. Choose another name.", 409)
+			http.Error(w, "A migration already uses this table. Choose another name.", http.StatusConflict)
 			return
 		}
 		if item.Metadata.Name == r.PostForm.Get("stage") && item.Metadata.UID == r.PostForm.Get("uid") &&
@@ -48,7 +48,7 @@ func (d dashboard) restore(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !ready {
-		http.Error(w, "The selected stage is no longer available. Refresh and select a completed stage.", 409)
+		http.Error(w, "The selected stage is no longer available. Refresh and select a completed stage.", http.StatusConflict)
 		return
 	}
 	// A stable name makes concurrent requests for the same table collide at creation.
@@ -63,7 +63,7 @@ func (d dashboard) restore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := d.kubectl(r.Context(), manifest, "create", "-f", "-"); err != nil {
-		http.Error(w, "Could not confirm restore creation. Refresh the list before retrying and check kubectl access.", 502)
+		http.Error(w, "Could not confirm restore creation. Refresh the list before retrying and check kubectl access.", http.StatusBadGateway)
 		return
 	}
 	http.Redirect(w, r, "/?restored=1", http.StatusSeeOther)
