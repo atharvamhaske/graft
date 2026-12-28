@@ -21,6 +21,16 @@ k8s_yaml(encode_yaml({
     },
 }))
 
+k8s_yaml(encode_yaml({
+    'apiVersion': 'v1',
+    'kind': 'ConfigMap',
+    'metadata': {'name': 'graft-fixtures'},
+    'data': {
+        'jsonplaceholder.json': str(read_file('operator/testdata/jsonplaceholder.json')),
+        'LICENSE': str(read_file('operator/testdata/JSONPlaceholder.LICENSE')),
+    },
+}))
+
 build_files = ['deploy/build.sh', 'deploy/Dockerfile']
 custom_build('graft', './deploy/build.sh "$EXPECTED_REF"',
              deps=['.'], ignore=['operator', 'deploy/seed', 'docs', 'assets', '*.md', '*_test.go', '.git'],
@@ -43,5 +53,13 @@ local_resource('migrate-orders',
 kubectl --context kind-graft-dev -n default apply -f operator/example.yaml
 kubectl --context kind-graft-dev -n default wait --for=jsonpath='{.status.phase}'=Succeeded graftmigration/orders --timeout=2m
 kubectl --context kind-graft-dev -n default exec deployment/graft-target -- psql -U postgres -c 'SELECT customer, qty, paid FROM orders_managed ORDER BY qty'""",
+    resource_deps=['seed-orders', 'graft-operator'],
+    trigger_mode=TRIGGER_MODE_MANUAL, auto_init=False)
+local_resource('eval-jsonplaceholder',
+    cmd="""set -e
+kubectl --context kind-graft-dev -n default apply -f operator/testdata/jsonplaceholder.yaml
+kubectl --context kind-graft-dev -n default wait --for=jsonpath='{.status.phase}'=Succeeded graftmigration/eval-users graftmigration/eval-todos --timeout=2m
+cd operator
+GRAFT_EVAL=1 go test -count=1 -run '^TestJSONPlaceholder$' -v""",
     resource_deps=['seed-orders', 'graft-operator'],
     trigger_mode=TRIGGER_MODE_MANUAL, auto_init=False)

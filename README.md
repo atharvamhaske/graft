@@ -20,6 +20,10 @@ For an existing `graft-dev` cluster, use `kind export kubeconfig --name graft-de
 
 Tilt builds the Go importer, operator and seeder, generates a local Secret, installs the CRD and starts FerretDB 1.24 with separate PostgreSQL 16 source and target databases. Local ports are 27018 for FerretDB and 5433 for PostgreSQL. In Tilt, trigger `migrate-orders` or run `tilt trigger migrate-orders` in a second terminal. Expect four rows from `orders_managed`. Triggering again displays the same completed migration. For distributed jobs see the [operator guide](operator/README.md).
 
+The seed job also loads 10 users and 200 todos from the [pinned JSONPlaceholder fixture](operator/testdata/jsonplaceholder.json) into FerretDB. It checks each document and fails if an existing ID has different data. No dataset download is required.
+
+Run `tilt trigger eval-jsonplaceholder` after startup to migrate both collections and check every PostgreSQL row against the fixture. Subsequent triggers recheck the completed tables. Use a fresh lab for a new migration.
+
 Stop Tilt with Ctrl+C. Run `tilt down` to remove the stack, including the cluster-wide CRD and all GraftMigration resources. Database storage is disposable and lost on pod replacement. Use this cluster only for the lab.
 
 ## Run the CLI

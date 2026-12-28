@@ -38,9 +38,14 @@ spec:
     spec:
       automountServiceAccountToken: false
       restartPolicy: Never
+      volumes:
+        - name: fixtures
+          configMap: {name: graft-fixtures}
       containers:
         - name: seed
           image: graft-seed:local
+          volumeMounts:
+            - {name: fixtures, mountPath: /fixtures, readOnly: true}
           imagePullPolicy: IfNotPresent
           env:
             - name: FERRETDB_URI
