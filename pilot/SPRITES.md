@@ -128,7 +128,7 @@ Immediately after forking, the controller sets a $0.50 monthly usage limit on th
 
 The controller checks the Sprite name and checkpoint ID in the Fly restore receipt. The fault phase creates a `.pilot-fault` directory after the checkpoint. If it survives the restore, the fixture refuses to start PostgreSQL. Investigate the failed restore and discard the disposable fork. Never delete the marker to force a retry.
 
-If the agent stops between checkpoint and verification, it requests cleanup from the controller with the same run ID. The controller rejects further migration steps and deletes only its disposable fork. If deletion fails, controller shutdown retries it.
+If the agent stops between checkpoint and verification, it requests cleanup from the controller with the same run ID. The controller rejects further migration steps and deletes only its disposable fork. If deletion fails, controller shutdown retries it. On SIGINT or SIGTERM the controller stops accepting requests, waits up to two minutes for active requests and tries to delete the fork. Fly’s 180-second shutdown window is best effort.
 
 Check `fly sprites list -o "$ORG"` after the run. A controller crash or interrupted API response may leave a fork. Confirm its name in the controller logs before removing that specific disposable resource. Stop or destroy unused resources before credit expires.
 

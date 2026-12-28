@@ -13,8 +13,10 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/atharvamhaske/graft/pilot/internal/trial"
@@ -40,15 +42,26 @@ func main() {
 		return exec.CommandContext(ctx, "fly", args...).Output()
 	}}
 	s := &http.Server{Addr: net.JoinHostPort(ip.String(), "8081"), Handler: &c, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 2 * time.Minute}
+	listener, err := net.Listen("tcp6", s.Addr)
+	if err != nil {
+		log.Fatal(err)
+	}
 	defer c.close()
-	go func() {
-		time.Sleep(4 * time.Minute)
+	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	lifetime, expire := context.WithTimeout(stop, 4*time.Minute)
+	defer expire()
+	served := make(chan error, 1)
+	go func() { served <- s.Serve(listener) }()
+	select {
+	case err := <-served:
+		log.Printf("controller stopped: %v", err)
+	case <-lifetime.Done():
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		_ = s.Shutdown(ctx)
-	}()
-	if err := s.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		log.Print(err)
+		if err := s.Shutdown(ctx); err != nil {
+			log.Printf("draining controller: %v", err)
+		}
 	}
 }
 
