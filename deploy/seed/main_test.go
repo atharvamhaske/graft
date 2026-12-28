@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"testing"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestPinnedFixtures(t *testing.T) {
@@ -34,5 +36,27 @@ func TestInvalidFixtures(t *testing.T) {
 		if _, err := fixtures([]byte(input)); err == nil {
 			t.Errorf("accepted %s", input)
 		}
+	}
+}
+
+func TestOrderBatch(t *testing.T) {
+	rows := orderBatch(999_998, 1_000_000)
+	if len(rows) != 2 {
+		t.Fatalf("last batch has %d rows", len(rows))
+	}
+	for i, row := range rows {
+		id := int64(999_998 + i)
+		data, err := bson.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := bson.Raw(data)
+		if len(data) != 56 || doc.Lookup("_id").Int64() != id || doc.Lookup("qty").Int64() != id+1 ||
+			doc.Lookup("paid").Boolean() != (i == 0) || doc.Lookup("customer").StringValue() != "Ada" {
+			t.Fatalf("unexpected order %s", doc)
+		}
+	}
+	if n := len(orderBatch(0, 1_000_000)); n != 1000 {
+		t.Fatalf("first batch has %d rows", n)
 	}
 }

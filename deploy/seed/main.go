@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -15,13 +16,29 @@ import (
 )
 
 func main() {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	bulk := flag.Int64("bulk-orders", 0, "seed this many orders in shop.partorders instead of the Tilt samples")
+	flag.Parse()
+	timeout := time.Minute
+	if flag.NArg() != 0 || *bulk < 0 || (flag.NFlag() > 0 && *bulk == 0) {
+		log.Fatal("use -bulk-orders with a positive row count")
+	}
+	if *bulk > 0 {
+		timeout = 30 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	client, err := mongo.Connect(options.Client().ApplyURI(os.Getenv("FERRETDB_URI")))
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Disconnect(context.Background())
+	if *bulk > 0 {
+		if err := seedOrders(ctx, client.Database("shop").Collection("partorders"), *bulk); err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("shop.partorders ready with %d rows", *bulk)
+		return
+	}
 	data, err := os.ReadFile("/fixtures/jsonplaceholder.json")
 	if err != nil {
 		log.Fatal(err)
@@ -93,4 +110,46 @@ func fixtures(data []byte) (map[string][]bson.Raw, error) {
 		}
 	}
 	return out, nil
+}
+
+func order(id int64) bson.D {
+	return bson.D{{Key: "_id", Value: id}, {Key: "customer", Value: "Ada"}, {Key: "qty", Value: id + 1}, {Key: "paid", Value: id%2 == 0}}
+}
+
+func orderBatch(start, total int64) []any {
+	rows := make([]any, min(1000, total-start))
+	for i := range rows {
+		rows[i] = order(start + int64(i))
+	}
+	return rows
+}
+
+func seedOrders(ctx context.Context, col *mongo.Collection, total int64) error {
+	cur, err := col.Find(ctx, bson.D{}, options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}).SetBatchSize(1000))
+	if err != nil {
+		return err
+	}
+	defer cur.Close(ctx)
+	var next int64
+	for cur.Next(ctx) {
+		want, err := bson.Marshal(order(next))
+		if err != nil {
+			return err
+		}
+		if next >= total || !bytes.Equal(cur.Current, want) {
+			return fmt.Errorf("shop.partorders differs from the fixture at row %d, refusing to append", next)
+		}
+		next++
+	}
+	if err := cur.Err(); err != nil {
+		return err
+	}
+	for next < total {
+		rows := orderBatch(next, total)
+		if _, err := col.InsertMany(ctx, rows); err != nil {
+			return fmt.Errorf("insert batch starting at %d: %w", next, err)
+		}
+		next += int64(len(rows))
+	}
+	return nil
 }
