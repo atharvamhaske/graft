@@ -75,13 +75,13 @@ export default function Page() {
   const [collapsed, setCollapsed] = useState(false)
   const [selected, setSelected] = useState('')
   const [launch, setLaunch] = useState(false)
-  const [notice, setNotice] = useState(false)
+  const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
   const [phase, setPhase] = useState('All statuses')
   const [kind, setKind] = useState('All paths')
   useEffect(() => {
     if (new URLSearchParams(location.search).has('applied')) {
-      setNotice(true)
+      setNotice('Sample applied. Existing runs keep their results.')
       history.replaceState(null, '', '/')
     }
     const key = (e: KeyboardEvent) => {
@@ -306,14 +306,21 @@ export default function Page() {
               )}
             </div>
             <button className={button({ tone: 'solid' })} onClick={() => setLaunch(true)}>
-              <Play size={15} fill="currentColor" />
+              <Play
+                className="motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover:translate-x-0.5"
+                size={15}
+                fill="currentColor"
+              />
               Run sample
             </button>
           </div>
           {notice && (
-            <p role="status" className="flex items-center justify-between rounded-lg border border-line p-3">
-              Sample applied. Existing runs keep their results.
-              <button aria-label="Dismiss" onClick={() => setNotice(false)}>
+            <p
+              role="status"
+              className="flex items-center justify-between rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-indigo-950 motion-safe:animate-enter"
+            >
+              {notice}
+              <button aria-label="Dismiss" onClick={() => setNotice('')}>
                 <X size={16} />
               </button>
             </p>
@@ -342,6 +349,11 @@ export default function Page() {
                   />
                 </>
               )}
+              {view === 'Snapshots' && (
+                <p className="text-sm text-muted">
+                  Open a successful S3 stage to restore it into a new PostgreSQL table.
+                </p>
+              )}
               <Runs
                 title={view === 'Overview' ? 'Recent migrations' : 'Runs'}
                 runs={visible}
@@ -353,7 +365,19 @@ export default function Page() {
           )}
         </main>
       </div>
-      {details && <Details run={details} close={() => setSelected('')} />}
+      {details && (
+        <Details
+          run={details}
+          allowRestore={!error}
+          onRestored={(table) => {
+            setSelected('')
+            navigate('Snapshots')
+            setNotice('Restore requested for ' + table + '. Follow its progress below.')
+            setRefresh((x) => x + 1)
+          }}
+          close={() => setSelected('')}
+        />
+      )}
       {launch && (
         <Dialog title="Run a sample" close={() => setLaunch(false)}>
           <p className="mb-4 text-muted">

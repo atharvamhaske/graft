@@ -7,6 +7,7 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
   const [metric, setMetric] = useState('Duration')
   const [highlight, setHighlight] = useState<string | null>(null)
   const times = metric === 'Duration'
+  const ink = times ? '#4f46e5' : '#0e7490'
   const rows = runs
     .slice()
     .reverse()
@@ -19,7 +20,7 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
   const series = paths.map((name, i) => ({
     name,
     count: runs.filter((r) => route(r).kind === name).length,
-    fill: ['#202024', '#ea580c', '#d1d1d6'][i],
+    fill: ['#4f46e5', '#0891b2', '#10b981'][i],
   }))
   const selected = series.find((s) => s.name === highlight)
   let offset = 0
@@ -44,7 +45,7 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
               <button
                 key={item}
                 aria-pressed={metric === item}
-                className="rounded-md px-2.5 py-1.5 text-muted hover:text-ink aria-pressed:text-ink"
+                className="rounded-md px-2.5 py-1.5 text-muted hover:text-ink aria-pressed:text-accent"
                 onClick={() => setMetric(item)}
               >
                 {item}
@@ -69,7 +70,7 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
                     patternUnits="userSpaceOnUse"
                     patternTransform="rotate(-38)"
                   >
-                    <path d="M0 0V5" stroke="#c0c0c6" strokeWidth="1.3" />
+                    <path d="M0 0V5" stroke={ink} strokeOpacity={0.27} strokeWidth="1.6" />
                   </pattern>
                 </defs>
                 <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="#dadade" />
@@ -91,7 +92,7 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
                   tick={{ fill: '#57575f' }}
                 />
                 <Tooltip
-                  cursor={{ stroke: '#aaa', strokeDasharray: '4 4' }}
+                  cursor={{ stroke: ink, strokeDasharray: '4 4' }}
                   content={({ active, payload }) => {
                     const point = payload?.[0]?.payload
                     return active && point ? (
@@ -107,13 +108,13 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
                 <Area
                   dataKey="value"
                   type="monotone"
-                  stroke="#212124"
-                  strokeWidth={2}
+                  stroke={ink}
+                  strokeWidth={2.5}
                   fill="url(#lines)"
                   fillOpacity={1}
                   isAnimationActive={false}
                   dot={{ r: 3, fill: '#fff', strokeWidth: 1.7 }}
-                  activeDot={{ r: 5, fill: '#ea580c', stroke: '#fff', strokeWidth: 2 }}
+                  activeDot={{ r: 5, fill: ink, stroke: '#fff', strokeWidth: 2 }}
                 />
               </AreaChart>
             </ResponsiveContainer>

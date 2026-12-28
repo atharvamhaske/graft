@@ -1,4 +1,7 @@
+import { useState, type FormEvent } from 'react'
 import {
+  ArchiveRestore,
+  LoaderCircle,
   ArrowRight,
   Check,
   ChevronRight,
@@ -6,7 +9,6 @@ import {
   CircleX,
   Database,
   HardDrive,
-  LoaderCircle,
   Search,
 } from 'lucide-react'
 import { Run, route, duration, elapsed, paths, stamp } from './model'
@@ -14,7 +16,7 @@ import { Dialog, Select, cn, button } from './ui'
 
 const states = {
   Succeeded: [Check, 'text-emerald-800 bg-emerald-50 ring-emerald-600/15'],
-  Running: [LoaderCircle, 'text-blue-800 bg-blue-50 ring-blue-600/15'],
+  Running: [null, 'text-blue-800 bg-blue-50 ring-blue-600/15'],
   Failed: [CircleX, 'text-red-800 bg-red-50 ring-red-600/15'],
   Pending: [CircleDashed, 'bg-zinc-50 ring-zinc-600/15 text-zinc-600'],
 } as const
@@ -24,17 +26,134 @@ function Status({ run }: { run: Run }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] font-medium ring-1 ring-inset',
+        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] leading-4 font-medium ring-1 ring-inset',
         color,
       )}
     >
-      <Icon size={13} strokeWidth={2.2} />
+      {!Icon ? (
+        <span aria-hidden className="flex h-3 items-center gap-0.5">
+          {[0, 1, 2].map((i) => (
+            <span
+              key={i}
+              className="h-3 w-0.5 rounded-full bg-blue-600 motion-safe:animate-activity motion-reduce:odd:h-1.5"
+              style={{ animationDelay: i * 130 + 'ms' }}
+            />
+          ))}
+        </span>
+      ) : (
+        <Icon size={13} strokeWidth={2.2} />
+      )}
       {run.Phase}
     </span>
   )
 }
 
-export function Details({ run, close }: { run: Run; close: () => void }) {
+type RestoreProps = { run: Run; allowRestore: boolean; onRestored: (table: string) => void }
+
+function Restore({ run, allowRestore, onRestored }: RestoreProps) {
+  const [expanded, setExpanded] = useState(false)
+  const [table, setTable] = useState('')
+  const [error, setError] = useState('')
+  const [sending, setSending] = useState(false)
+  const snapshot = run.Snapshot
+  if (!snapshot || snapshot.Action !== 'stage' || run.Phase !== 'Succeeded') return null
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!allowRestore || sending || !snapshot) return
+    setSending(true)
+    setError('')
+    try {
+      const response = await fetch('/restore', {
+        method: 'POST',
+        body: new URLSearchParams({ stage: run.Name, uid: run.UID, snapshot: snapshot.Name, table }),
+      })
+      if (!response.ok) {
+        setError(await response.text())
+        return
+      }
+      if (!response.redirected || !new URL(response.url).searchParams.has('restored')) throw Error()
+      onRestored(table)
+    } catch {
+      setError('Could not confirm the restore. Refresh Snapshots before retrying.')
+    } finally {
+      setSending(false)
+    }
+  }
+  return expanded ? (
+    <form
+      onSubmit={submit}
+      className="mt-5 space-y-3 rounded-xl border border-line bg-canvas p-4 motion-safe:animate-enter"
+    >
+      <h3 className="font-semibold">Restore from S3</h3>
+      <p className="text-sm text-muted">
+        Copy <strong className="break-all font-medium text-ink">{snapshot.Name}</strong> into a new PostgreSQL
+        table with ID, BSON and JSON columns. Existing tables stay untouched.
+      </p>
+      <label className="block text-sm font-medium">
+        New table name
+        <input
+          required
+          autoFocus
+          autoComplete="off"
+          spellCheck={false}
+          value={table}
+          disabled={sending}
+          onChange={(e) => {
+            setTable(e.target.value)
+            setError('')
+          }}
+          placeholder="orders_restored"
+          maxLength={63}
+          className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 font-mono text-sm shadow-control focus:border-accent focus:outline-none focus:ring-2 focus:ring-indigo-100"
+        />
+      </label>
+      {error && (
+        <p role="alert" className="text-sm text-red-800">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          disabled={sending}
+          className={button({ tone: 'ghost' })}
+          onClick={() => {
+            setExpanded(false)
+            setError('')
+          }}
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          className={button({ tone: 'solid' })}
+          disabled={!allowRestore || sending || !table.trim()}
+        >
+          {sending ? (
+            <LoaderCircle className="motion-safe:animate-spin" size={16} />
+          ) : (
+            <ArchiveRestore size={16} />
+          )}
+          {sending ? 'Requesting…' : 'Start restore'}
+        </button>
+      </div>
+    </form>
+  ) : (
+    <button
+      className={cn(button({ tone: 'solid' }), 'mt-5 flex w-full')}
+      disabled={!allowRestore}
+      onClick={() => setExpanded(true)}
+    >
+      <ArchiveRestore
+        size={17}
+        className="motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5"
+      />
+      Restore snapshot
+    </button>
+  )
+}
+
+export function Details({ run, close, allowRestore, onRestored }: RestoreProps & { close: () => void }) {
   const p = route(run)
   const fields = [
     ['Transfer', p.kind],
@@ -61,6 +180,7 @@ export function Details({ run, close }: { run: Run; close: () => void }) {
     <Dialog title={run.Name} close={close} drawer>
       <Status run={run} />
       {run.Message && <p className="mt-4 break-words text-muted">{run.Message}</p>}
+      <Restore key={run.UID} {...{ run, allowRestore, onRestored }} />
       <dl className="my-5 divide-y divide-line border-y border-line">
         {fields.map(([k, v]) =>
           v ? (

@@ -1,4 +1,5 @@
 export interface Run {
+  UID: string
   Name: string
   Phase: 'Pending' | 'Running' | 'Succeeded' | 'Failed'
   Created: string

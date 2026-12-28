@@ -10,7 +10,7 @@ export const metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`}>
-      <body className="bg-white font-sans text-[15px] leading-normal text-ink antialiased selection:bg-orange-100">
+      <body className="bg-white font-sans text-[15px] leading-normal text-ink antialiased selection:bg-indigo-100">
         {children}
       </body>
     </html>
