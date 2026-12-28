@@ -27,7 +27,7 @@ The [Tilt lab](docs/lab.md) starts FerretDB, PostgreSQL and the [Kubernetes oper
 
 With Tilt running, use the same kubeconfig to [run a sample](docs/lab.md#run-the-samples) or open the [dashboard](#dashboard-routes).
 
-To rehearse a failed migration in Docker, try [Graft Pilot](https://github.com/atharvamhaske/graft-agent). It changes one order during the copy, checks that Graft blocks publication, then restores a clean snapshot and verifies all 1,000 orders on retry.
+To rehearse a failed migration in Docker, try [Graft Pilot](pilot/README.md). It changes one order during the copy, checks that Graft blocks publication, then restores a clean snapshot and verifies all 1,000 orders on retry. Run `make -C pilot local` after pulling the [Docker images](pilot/README.md#reproduce-locally).
 
 ## Migration paths
 

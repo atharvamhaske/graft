@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script defer src="/dashboard.js"></script>
+<title>Graft Pilot · Rehearsal</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#f7f8fb;color:#191b25;font:15px/1.5 system-ui,sans-serif}
+main,nav{width:min(1100px,91%);margin:auto}header{background:white;border-bottom:1px solid #e4e4eb}
+nav,.line{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+nav{height:70px}strong{font-size:21px;letter-spacing:-.05em}svg{vertical-align:middle;margin-right:9px}
+a{color:#5045cc;text-decoration:none;font-weight:500}a:hover{text-decoration:underline}
+h1{font-size:clamp(28px,4vw,42px);line-height:1.1;letter-spacing:-.05em;margin:8px 0}
+h2{font-size:18px;letter-spacing:-.03em;margin:0 0 17px}p,small{color:#596171}
+main{padding:42px 0}article,aside{margin-top:24px;padding:24px;border-radius:17px;background:white;border:1px solid #e1e3eb;box-shadow:0 4px 12px -9px #191b2533}
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:22px}
+.row{display:grid;gap:3px 12px;grid-template-columns:1fr auto;border-top:1px solid #eeeef2;padding:14px 0}
+.row:last-child{padding-bottom:0}.row b{text-transform:capitalize;font-weight:550}.row small,.row code{grid-column:1/-1}
+code,time{font:13px/1.65 ui-monospace,monospace;overflow-wrap:anywhere}
+code{color:#4c44b9}time{color:#555968}
+.status{color:#4c44b9;font-weight:600;text-transform:capitalize}.verified,.archived{color:#097452}.failed,.fault{color:#ab372d}
+aside p{margin:6px 0 18px}.count{font-weight:600;font-size:32px;letter-spacing:-.04em}
+@media(max-width:760px){.grid{display:block}article,aside{padding:18px}main{padding:25px 0}}
+button,select{font:inherit;font-size:14px;font-weight:500;cursor:pointer;background:white;border:1px solid #dcdde5;box-shadow:0 2px 4px #191b250a;border-radius:9px;color:inherit;min-height:40px;padding:8px 13px;max-width:100%;transition:transform .14s ease-out,background-color .14s ease-out}
+#run{background:#5145db;color:white;border-color:#463acb;box-shadow:inset 0 1px #ffffff40,0 2px 5px #5045cc30}
+button:disabled{opacity:.65;cursor:wait}
+@media(hover:hover){button:hover,summary:hover{background:#f6f6fc}#run:hover{background:#463acb}}
+button:active{transform:scale(.97)}
+@media(prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none}}
+summary{cursor:pointer;padding:15px 4px;font-weight:550;border-radius:6px}
+summary time{float:right;font-weight:400}
+details{border-top:1px solid #eeeef2}details p{margin:0 0 12px}details code{display:block;margin:0 0 12px}
+details button{margin-bottom:14px}
+#notice:not(:empty){padding:12px;text-align:center;background:#fff3e6}
+#tools{margin-bottom:28px;gap:10px}#tools a{font-size:14px}
+#env{display:block;margin:10px 0}
+@media(max-width:500px){#history{width:100%}nav{gap:5px}strong{font-size:18px}#pause{font-size:13px;padding:7px 9px}}
+.views{display:flex;gap:16px;border-bottom:1px solid #e1e3eb;margin-top:24px}
+.views button{border:0;box-shadow:none;border-radius:0;background:transparent;color:#596171;padding:10px 3px;border-bottom:2px solid transparent}
+.views button[aria-pressed=true]{color:#5045cc;border-color:currentColor}
+main:has(#proof[aria-pressed=true]) .grid article{display:none}
+main:has(#proof[aria-pressed=true]) .grid{display:block}
+main:has(#proof[aria-pressed=true]) .grid .row code{color:#303340}
+</style></head>
+<body><header><nav><strong><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path fill="#5549ed" d="M1 7 14 0 27 7 14 14ZM1 11 14 18 27 11V15L14 22 1 15ZM1 18 14 25 27 18V21L14 28 1 21Z"/></svg>Graft Pilot</strong><button id="pause" aria-pressed="false">Pause updates</button></nav></header>
+<div id="notice" role="status"></div>
+<main data-run="{{.ID}}" data-version="{{.ID}}-{{.State}}-{{len .Runs}}-{{len .Events}}-{{len .Calls}}-{{.Decision}}-{{.Busy}}-{{.BundleSHA}}">
+<div id="tools" class="line">
+<select id="history" aria-label="Run history"><option value="">Follow latest run</option>
+{{range .Runs}}<option value="{{.ID}}" {{if eq .ID $.Selected}}selected{{end}}>{{.Started.Format "Jan 02 15:04:05"}} UTC · {{.State}} · {{.ID}}</option>{{end}}</select>
+{{if .ID}}<a href="/api/report?run={{.ID}}" download="graft-{{.ID}}.json">Download JSON ↓</a>{{end}}
+{{if .Local}}<button id="run" {{if .Busy}}disabled{{end}}>{{if .Busy}}Running locally…{{else}}Run local rehearsal{{end}}</button>{{end}}
+</div>
+{{if .ID}}
+<div class="line"><small>{{.Backend}} · {{.ID}}</small><time>{{.Started.Format "02 Jan 2006 · 15:04:05 UTC"}}</time></div>
+<div class="line"><h1>Migration rehearsal</h1><span class="status {{.State}}">{{.State}}</span></div>
+<p>FerretDB / orders → PostgreSQL / pilot_orders</p>
+<div class="views" role="group" aria-label="Rehearsal view"><button id="overview" aria-pressed="true">Overview</button><button id="proof" aria-pressed="false">Zero-key proof</button></div>
+<div class="grid"><article><h2>Recovery timeline</h2>
+{{range .Events}}
+<details id="phase-{{.Phase}}" {{if or .Diagnosis .Digest}}open{{end}}>
+<summary id="toggle-{{.Phase}}"><time>{{.Millis}} ms</time>
+{{if eq .Phase "checkpoint"}}Save clean baseline{{else if eq .Phase "fork"}}Create disposable copy{{else if .Diagnosis}}Block corrupted order{{else if eq .Phase "restore"}}Restore baseline{{else}}Verify and publish{{end}}</summary>
+{{if .Sprite}}<code>{{.Sprite}} · {{.Checkpoint}}</code>{{end}}
+{{if .Diagnosis}}<code class="fault">{{.Diagnosis}}</code><p>{{if .Diff}}Order {{.Diff.Order}} had quantity {{.Diff.Source}} in FerretDB and {{.Diff.Staged}} in staging.{{else}}Order 42 failed verification.{{end}} Publication blocked.{{if $.Decision}} Recovery chosen by {{$.Decision}}.{{end}}</p>
+{{else if .Digest}}<p>{{.Rows}} rows verified and published. Ordered BSON digest</p><code id="digest">{{.Digest}}</code><button id="copy">Copy SHA-256</button>
+{{else if eq .Phase "checkpoint"}}<p>Database stopped before capturing the clean filesystem.</p>
+{{else if eq .Phase "fork"}}<p>The isolated copy receives the fault. The baseline stays untouched.</p>
+{{else}}<p>The disposable database returned to its clean checkpoint.</p>{{end}}
+</details>{{else}}<p>Waiting for the first checkpoint.</p>{{end}}
+{{if .BundleSHA}}<details id="audit" open><summary id="toggle-audit">Signed audit bundle</summary>
+<p><a href="/api/audit?run={{.ID}}" download="graft-{{.ID}}.zip">Download ZIP ↓</a> · Ed25519 signature and row hashes</p>
+<small>ZIP SHA-256</small><code>{{.BundleSHA}}</code></details>{{end}}
+</article>
+<aside><h2>Zero-key proof</h2>
+<div class="count">{{.Matches}}</div><p>Credential-like variable names in the agent environment at startup. Values are never displayed. This check covers variable names only.</p>
+<button id="check">Check dashboard now</button><small role="status" id="env"></small>
+<details id="gateway" open><summary id="toggle-gateway">Sprite gateway ({{len .Calls}})</summary>
+{{range .Calls}}<div class="row"><b>{{.Provider}}</b><time>{{if .Status}}HTTP {{.Status}}{{else}}No response{{end}}</time><code>{{.Method}} {{.Path}}</code><small>Authorization {{if .Authorization}}present{{else}}absent{{end}} · Api-Key {{if .APIKey}}present{{else}}absent{{end}} · {{.Millis}} ms</small></div>{{else}}<p>No connector calls recorded for this run.</p>{{end}}
+</details>{{if .FileID}}<a href="https://app.box.com/file/{{.FileID}}">Open Box audit ↗</a>{{end}}
+</aside></div>
+{{else}}<h1>Waiting for a rehearsal</h1><p>Run Pilot from this working directory to see evidence here.</p>{{end}}
+</main></body></html>

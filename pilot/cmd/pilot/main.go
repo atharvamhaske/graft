@@ -1,0 +1,58 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/atharvamhaske/graft/pilot/internal/trial"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := execute(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func execute(ctx context.Context) (err error) {
+	if len(os.Args) != 2 {
+		return errors.New("usage: pilot local|sprite|serve")
+	}
+	mode := os.Args[1]
+	if mode == "serve" {
+		return serve(ctx)
+	}
+	return launch(ctx, mode)
+}
+
+func launch(ctx context.Context, mode string) (err error) {
+	runID := strings.ToLower(rand.Text()[:16])
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	var run trial.Run
+	switch mode {
+	case "local":
+		l := lab{id: "pilot-" + runID}
+		defer func() { err = errors.Join(err, l.close()) }()
+		run = l.run
+		mode = "local-docker"
+	case "sprite":
+		run, err = controllerRun(os.Getenv("PILOT_CONTROLLER"), runID)
+		if err != nil {
+			return err
+		}
+	default:
+		return errors.New("unknown mode")
+	}
+	r := report{ID: runID, Backend: mode}
+	return r.rehearse(ctx, run)
+}
