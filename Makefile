@@ -12,3 +12,14 @@ test:
 
 local: build
 	bin/pilot local
+
+# Build on Linux or cross-compile from macOS. Supply the matching FerretDB binary separately.
+ARCH ?= amd64
+.PHONY: linux
+linux:
+	mkdir -p bin/linux
+	GOMODCACHE=$$(go env GOMODCACHE); export GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0; \
+	go mod download github.com/atharvamhaske/graft@$(GRAFT_REV) && \
+	cd "$$GOMODCACHE/github.com/atharvamhaske/graft@"$$(go list -m -f '{{.Version}}' github.com/atharvamhaske/graft@$(GRAFT_REV)) && \
+	go build -trimpath -o $(CURDIR)/bin/linux/graft .
+	GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0 go build -trimpath -o bin/linux/ ./cmd/worker ./cmd/fixture ./cmd/pilot
