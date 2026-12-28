@@ -22,3 +22,9 @@ Pilot seeds 1,000 orders. It stops FerretDB and PostgreSQL, clones the database 
 A second clone starts from the clean baseline. Pilot reruns Graft and independently checks all 1,000 source and destination BSON hashes and mapped values. The digest covers the concatenated binary SHA-256 row hashes in ID order. Watch for a final `verify` event with `published: true`.
 
 Local events carry `backend: local-docker`. They demonstrate filesystem recovery on Docker volumes. They do not certify a Fly Sprite run. The lab uses loopback ports with no database password, so run it on a trusted workstation. Pilot removes its containers, network and volumes on exit.
+
+## Inspect a run
+
+Run `bin/pilot serve` in the same directory and open [localhost:8080](http://127.0.0.1:8080). The read-only page refreshes during a rehearsal. Reports are saved in `.pilot/` with one JSON file per run. The dashboard exposes only the latest report and the count of credential-like environment names.
+
+[Sprite deployment and demo](SPRITES.md) covers the private controller, connector grants and what still needs a live test.

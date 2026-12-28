@@ -1,0 +1,9 @@
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL https://github.com/superfly/flyctl/releases/download/v0.5.38/flyctl_0.5.38_Linux_x86_64.tar.gz -o /tmp/fly.tgz \
+ && echo '14803c114f6fa127b84040e674bb59c59a0b02a6c4b028de522a6a7530ed3940  /tmp/fly.tgz' | sha256sum -c - \
+ && tar -xzf /tmp/fly.tgz -C /usr/local/bin flyctl && ln -s flyctl /usr/local/bin/fly && rm /tmp/fly.tgz
+COPY bin/linux-amd64/controller /usr/local/bin/controller
+ENV HOME=/tmp FLY_NO_UPDATE_CHECK=1
+USER 65534
+ENTRYPOINT ["/usr/local/bin/controller"]

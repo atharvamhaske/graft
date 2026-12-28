@@ -1,0 +1,65 @@
+# Rehearsing on Sprites 2
+
+Local recovery is tested. The Fly lifecycle and partner routes still require a live run. A Docker result is never submission evidence.
+
+## Check access first
+
+Use a Fly CLI authenticated on your workstation. Check `fly billing credits -o personal` and `fly sprites list -o personal`. Stop if the account is restricted, the available credit is zero or you cannot keep the rehearsal within the approved credit. The deployment uses two persistent Sprites, one temporary fork and one short-lived private Machine.
+
+## Prepare the template
+
+Set ORG to the authorized Sprites organization slug. Run `make linux` for Linux amd64. Verify the Sprite architecture before pushing binaries. Create the template with `fly sprites create -o "$ORG" pilot-template --skip-console`. On that Sprite, install PostgreSQL 16 and the Linux [FerretDB 1.24.0](https://github.com/FerretDB/FerretDB/releases/tag/v1.24.0) executable matching that architecture. As an unprivileged user, create a writable `/opt/pilot` directory. Put `initdb`, `pg_ctl` and `createdb` on the noninteractive PATH, and put FerretDB at `/opt/pilot/ferretdb`. Reserve ports 55432 and 57017 for Pilot. Keep this Sprite private, with no connector grants or automations.
+
+From the workstation, upload and seed the clean template.
+
+```sh
+fly sprites file push -o "$ORG" -s pilot-template bin/linux-amd64/graft bin/linux-amd64/worker bin/linux-amd64/fixture /opt/pilot/
+fly sprites exec -o "$ORG" -s pilot-template -- chmod 755 /opt/pilot/fixture /opt/pilot/ferretdb /opt/pilot/graft /opt/pilot/worker
+fly sprites exec -o "$ORG" -s pilot-template -- /opt/pilot/fixture seed
+```
+
+Confirm 1,000 fixture rows and a clean exit. Each phase stops FerretDB and PostgreSQL before returning. Never put external databases behind this test. Restoring the fork only resets files inside that Sprite.
+
+## Set up the agent
+
+Create the agent with `fly sprites create -o "$ORG" pilot-agent --skip-console`. Give only this Sprite access to the [connector gateway](https://docs.fly.io/sprites/sprites-2/connectors/). Authorize Box using the Fly dashboard and scope uploads to a dedicated audit folder. If using Pinecone, configure an integrated embedding index with input field `text` and namespace `graft`. Set credentials in the Fly dashboard only.
+
+Run `sprite-env connectors find box` and `sprite-env connectors find pinecone` in the agent. Confirm the granted routes against each provider's API usage example. The agent accepts these nonsecret settings:
+
+| Setting | Value |
+|---|---|
+| PILOT_BOX_ROUTE | Gateway path after /v1/gateway/ and before /files/content. It must start with box/ and the connection ID and reach the Box upload host. |
+| PILOT_BOX_FOLDER | Numeric ID of the private audit folder |
+| PILOT_PINECONE_ROUTE | Optional gateway path starting with pinecone/ and the connection ID, routed to the index host before /records/namespaces/graft |
+| PILOT_CONTROLLER | Controller app hostname ending in .internal |
+
+Never configure a provider authorization header, paste tokens into the shell, or bypass a denied route. If a gateway cannot route the upload or index host, stop and check the connection settings. Box receives one JSON report containing the failure, checkpoint IDs and verified digest. Pinecone stores only a fixed failure description and an allowlisted recovery after success. A cold search uses the built-in rule. Repeat after indexing to demonstrate recall.
+
+Upload the agent and register the read-only view. Use a writable directory owned by the Sprite user for both commands.
+
+```sh
+fly sprites file push -o "$ORG" -s pilot-agent bin/linux-amd64/pilot /opt/pilot/pilot
+fly sprites exec -o "$ORG" -s pilot-agent -- chmod 755 /opt/pilot/pilot
+fly sprites services register -o "$ORG" -s pilot-agent http --cwd /opt/pilot --port 8080 -e PILOT_PUBLIC_VIEW=1 -- /opt/pilot/pilot serve
+```
+
+Keep the URL private during setup. Only publish the sanitized view once reviewed. The dashboard has no run or restore endpoint.
+
+## Private controller
+
+Create a dedicated Fly app with no public services or public IP. Supply PILOT_ORG and a scoped SPRITE_TOKEN to that Machine alone using Fly secrets. Build Dockerfile.controller from the repository root with Linux amd64 and use fly.controller.toml. Connect the agent via the [Fly private network connector](https://docs.fly.io/sprites/sprites-2/fly-private-network/) to only the controller on TCP 8081. The controller trusts the organization's private network. Run it in an isolated network without untrusted peers.
+
+Start exactly one controller Machine per run. It accepts a single ordered sequence for four minutes and never accepts a user-selected command or target. From the agent's /opt/pilot directory with the settings above, run `./pilot sprite`. The controller checkpoints the cold template, creates a random fork and takes a fresh checkpoint on it. Only this fork is eligible for restore and cleanup. No Fly control token enters either Sprite.
+
+Check `fly sprites list -o "$ORG"` after the run. A controller crash or interrupted API response may leave a fork. Confirm its name in the controller logs before removing that specific disposable resource. Stop or destroy unused resources before credit expires.
+
+## Acceptance and recording
+
+1. Show a real run with backend `sprite` and a fresh run ID.
+2. Show the fork ID, original checkpoint and failed publication for order 42.
+3. Show the recovery decision and successful restore against the fork's own checkpoint.
+4. Confirm all 1,000 rows, the ordered BSON digest and a published destination.
+5. Show actual gateway responses and open the returned Box file. Confirm its digest matches the dashboard.
+6. Show the agent's startup check and /api/env-check. They count variable names only. Independently inspect the deployed file inventory and connector grants. Never display secret values.
+
+Record actual elapsed time. If the run exceeds a minute, label edits or time compression. A public post tagging @flydotio and the submission form should use the verified demo only.

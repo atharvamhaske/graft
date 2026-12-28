@@ -17,9 +17,9 @@ local: build
 ARCH ?= amd64
 .PHONY: linux
 linux:
-	mkdir -p bin/linux
+	mkdir -p bin/linux-$(ARCH)
 	GOMODCACHE=$$(go env GOMODCACHE); export GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0; \
 	go mod download github.com/atharvamhaske/graft@$(GRAFT_REV) && \
 	cd "$$GOMODCACHE/github.com/atharvamhaske/graft@"$$(go list -m -f '{{.Version}}' github.com/atharvamhaske/graft@$(GRAFT_REV)) && \
-	go build -trimpath -o $(CURDIR)/bin/linux/graft .
-	GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0 go build -trimpath -o bin/linux/ ./cmd/worker ./cmd/fixture ./cmd/pilot ./cmd/controller
+	go build -trimpath -o $(CURDIR)/bin/linux-$(ARCH)/graft .
+	GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0 go build -trimpath -o bin/linux-$(ARCH)/ ./cmd/worker ./cmd/fixture ./cmd/pilot ./cmd/controller
