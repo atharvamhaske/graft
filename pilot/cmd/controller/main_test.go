@@ -20,6 +20,9 @@ func TestForkOnlyRestore(t *testing.T) {
 		case strings.Contains(call, "restore -s pilot-run-test"):
 			return []byte(`{"sprite":"pilot-run-test","checkpoint":"v1"}`), nil
 		case strings.Contains(call, "fixture fault"):
+			if !strings.Contains(call, " --no-port-forward ") {
+				t.Fatal("fixture may forward database ports to controller")
+			}
 			return []byte(`{"phase":"fault"}`), nil
 		}
 		return nil, nil

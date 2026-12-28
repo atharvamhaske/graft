@@ -114,7 +114,7 @@ func (c *controller) phase(ctx context.Context, step string) (trial.Evidence, er
 		}
 	case "fault", "verify":
 		var data []byte
-		data, err = c.fly(ctx, "exec", "--no-stdin", "-s", c.name, "--", "/opt/pilot/fixture", step)
+		data, err = c.fly(ctx, "exec", "--no-stdin", "--no-port-forward", "-s", c.name, "--", "/opt/pilot/fixture", step)
 		if err == nil {
 			err = json.Unmarshal(data, &e)
 		}

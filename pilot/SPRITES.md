@@ -20,14 +20,21 @@ Pilot needs all three Free plan Sprite slots for the template, agent and tempora
 
 ## Prepare the template
 
-Set ORG to the authorized Sprites organization slug. Run `make linux` for Linux amd64. Verify the Sprite architecture before pushing binaries. Create the template with `fly sprites create -o "$ORG" pilot-template --skip-console`. On that Sprite, install PostgreSQL 16 and the Linux [FerretDB 1.24.0](https://github.com/FerretDB/FerretDB/releases/tag/v1.24.0) executable matching that architecture. As an unprivileged user, create a writable `/opt/pilot` directory. Put `initdb`, `pg_ctl` and `createdb` on the noninteractive PATH, and put FerretDB at `/opt/pilot/ferretdb`. Reserve ports 55432 and 57017 for Pilot. Keep this Sprite private, with no connector grants or automations.
+Set ORG to the authorized Sprites organization slug. Run `make linux` for Linux amd64. Verify the Sprite architecture before pushing binaries. Create the template with `fly sprites create -o "$ORG" pilot-template --skip-console`. On that Sprite, install PostgreSQL 16 and the Linux [FerretDB 1.24.0](https://github.com/FerretDB/FerretDB/releases/tag/v1.24.0) executable matching that architecture. Create `/opt/pilot` with the command below before installing FerretDB. Run the fixture as the unprivileged Sprite user. Put `initdb`, `pg_ctl` and `createdb` on the noninteractive PATH, and put FerretDB at `/opt/pilot/ferretdb`. Reserve ports 55432 and 57017 for Pilot. Keep this Sprite private, with no connector grants or automations.
 
-From the workstation, upload and seed the clean template.
+From the workstation, prepare the template directory. The default Sprite user needs passwordless sudo for directory setup and permissions on [root-owned uploads](https://docs.fly.io/sprites/sprites-2/troubleshooting).
 
 ```sh
+fly sprites exec -o "$ORG" -s pilot-template -- sh -ec 'test "$(id -u)" != 0 && sudo -n install -d -m 750 -o "$(id -u)" -g "$(id -g)" /opt/pilot'
+```
+
+After installing FerretDB, check the database tools and seed the template without forwarding database ports to the workstation.
+
+```sh
+fly sprites exec -o "$ORG" -s pilot-template -- sh -ec 'command -v initdb && command -v pg_ctl && command -v createdb'
 fly sprites file push -o "$ORG" -s pilot-template bin/linux-amd64/graft bin/linux-amd64/worker bin/linux-amd64/fixture /opt/pilot/
-fly sprites exec -o "$ORG" -s pilot-template -- chmod 755 /opt/pilot/fixture /opt/pilot/ferretdb /opt/pilot/graft /opt/pilot/worker
-fly sprites exec -o "$ORG" -s pilot-template -- /opt/pilot/fixture seed
+fly sprites exec -o "$ORG" -s pilot-template -- sudo -n chmod 755 /opt/pilot/fixture /opt/pilot/ferretdb /opt/pilot/graft /opt/pilot/worker
+fly sprites exec -o "$ORG" -s pilot-template --no-port-forward -- /opt/pilot/fixture seed
 ```
 
 Confirm 1,000 fixture rows and a clean exit. Each phase stops FerretDB and PostgreSQL before returning. Never put external databases behind this test. Restoring the fork only resets files inside that Sprite.
@@ -56,8 +63,9 @@ Box receives a signed ZIP after verification. Its internal report captures evide
 Upload the agent and register the read-only view. Use a writable directory owned by the Sprite user for both commands.
 
 ```sh
+fly sprites exec -o "$ORG" -s pilot-agent -- sh -ec 'test "$(id -u)" != 0 && sudo -n install -d -m 750 -o "$(id -u)" -g "$(id -g)" /opt/pilot'
 fly sprites file push -o "$ORG" -s pilot-agent bin/linux-amd64/pilot /opt/pilot/pilot
-fly sprites exec -o "$ORG" -s pilot-agent -- chmod 755 /opt/pilot/pilot
+fly sprites exec -o "$ORG" -s pilot-agent -- sudo -n chmod 755 /opt/pilot/pilot
 fly sprites services register -o "$ORG" -s pilot-agent http --cwd /opt/pilot --port 8080 -e PILOT_PUBLIC_VIEW=1 -- /opt/pilot/pilot serve
 ```
 
