@@ -159,7 +159,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			}
 		}()
 	}
-	plan := copyPlan{coll: coll, table: table, fields: fields, cols: cols, batch: batch}
+	plan := copyPlan{changes: changes, coll: coll, table: table, fields: fields, cols: cols, batch: batch}
 	var count, size int64
 	var scan batchScan
 	if workers > 1 {

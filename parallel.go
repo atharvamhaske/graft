@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -19,7 +20,7 @@ type idRange struct {
 	rows, size         int64
 }
 
-func rangePlan(ctx context.Context, conn *pgx.Conn, coll *mongo.Collection, target string, workers int, expected, copied int64) ([]idRange, error) {
+func (p copyPlan) rangePlan(ctx context.Context, conn *pgx.Conn, target string, workers int, expected, copied int64) ([]idRange, error) {
 	_, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS public.graft_ranges (
  target text REFERENCES public.graft_checkpoints(target) ON DELETE CASCADE,
  part integer, lower_id bytea, upper_id bytea, last_id bytea, copied bigint NOT NULL DEFAULT 0,
@@ -49,13 +50,33 @@ func rangePlan(ctx context.Context, conn *pgx.Conn, coll *mongo.Collection, targ
 		}
 		return parts, nil
 	}
+	stride := max(int64(1), (expected-1)/int64(workers)+1)
+	if p.changes != nil {
+		parts, err = p.changes.backendRanges(ctx, workers, stride)
+	} else {
+		parts, err = scanRanges(ctx, p.coll, workers, stride)
+	}
+	if err != nil {
+		return nil, err
+	}
+	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		for _, r := range parts {
+			if _, err := tx.Exec(ctx, "INSERT INTO public.graft_ranges(target,part,lower_id,upper_id) VALUES($1,$2,$3,$4)", target, r.number, r.lower, r.upper); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return parts, err
+}
+
+func scanRanges(ctx context.Context, coll *mongo.Collection, workers int, stride int64) ([]idRange, error) {
 	cursor, err := coll.Find(ctx, bson.D{}, options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}).SetProjection(bson.M{"_id": 1}))
 	if err != nil {
 		return nil, err
 	}
 	defer cursor.Close(ctx)
-	parts = []idRange{{}}
-	stride := max(int64(1), (expected-1)/int64(workers)+1)
+	parts := []idRange{{}}
 	var kind bson.Type
 	for i := int64(0); cursor.Next(ctx); i++ {
 		id, err := cursor.Current.LookupErr("_id")
@@ -75,15 +96,51 @@ func rangePlan(ctx context.Context, conn *pgx.Conn, coll *mongo.Collection, targ
 	if err := cursor.Err(); err != nil {
 		return nil, err
 	}
-	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-		for _, r := range parts {
-			if _, err := tx.Exec(ctx, "INSERT INTO public.graft_ranges(target,part,lower_id,upper_id) VALUES($1,$2,$3,$4)", target, r.number, r.lower, r.upper); err != nil {
-				return err
-			}
+	return parts, nil
+}
+
+// Use the same FerretDB storage layout as the change journal. Only split keys cross the wire.
+func (c *capture) backendRanges(ctx context.Context, workers int, stride int64) ([]idRange, error) {
+	rows, err := c.conn.Query(ctx, `SELECT kind, array_agg(value ORDER BY pos)
+ FILTER (WHERE pos>0 AND pos%$1=0 AND pos/$1<$2)
+ FROM (SELECT _jsonb#>>'{$s,p,_id,t}' AS kind, _jsonb->>'_id' AS value,
+ row_number() OVER (ORDER BY _jsonb->'_id')-1 AS pos FROM `+c.source+`) ranked
+ GROUP BY kind`, stride, workers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var kind string
+	var values []string
+	if rows.Next() {
+		if err := rows.Scan(&kind, &values); err != nil {
+			return nil, err
 		}
-		return nil
-	})
-	return parts, err
+		if rows.Next() {
+			return nil, fmt.Errorf("parallel copy requires a single _id type")
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if kind == "string" {
+		slices.Sort(values)
+	}
+	parts := []idRange{{}}
+	for _, value := range values {
+		id, err := changedID(kind, value)
+		if err != nil {
+			return nil, err
+		}
+		typ, raw, err := bson.MarshalValue(id)
+		if err != nil {
+			return nil, err
+		}
+		key := append([]byte{byte(typ)}, raw...)
+		parts[len(parts)-1].upper = key
+		parts = append(parts, idRange{number: len(parts), lower: key})
+	}
+	return parts, nil
 }
 
 func (r *idRange) filter() (bson.D, error) {
@@ -115,15 +172,16 @@ func (r *idRange) filter() (bson.D, error) {
 }
 
 type copyPlan struct {
-	coll   *mongo.Collection
-	table  pgx.Identifier
-	fields []string
-	cols   []column
-	batch  int64
+	changes *capture
+	coll    *mongo.Collection
+	table   pgx.Identifier
+	fields  []string
+	cols    []column
+	batch   int64
 }
 
 func (p copyPlan) parallel(ctx context.Context, conn *pgx.Conn, target string, workers int, expected, copied int64) (int64, int64, error) {
-	parts, err := rangePlan(ctx, conn, p.coll, target, workers, expected, copied)
+	parts, err := p.rangePlan(ctx, conn, target, workers, expected, copied)
 	if err != nil {
 		return 0, 0, err
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -57,6 +58,12 @@ func TestWorkerLimit(t *testing.T) {
 }
 
 func TestParallelBoundaries(t *testing.T) {
+	t.Run("cursor", func(t *testing.T) { t.Setenv("GRAFT_SOURCE_PG", ""); checkBoundaries(t) })
+	if url := os.Getenv("GRAFT_TEST_SOURCE_PG"); url != "" {
+		t.Run("backend", func(t *testing.T) { t.Setenv("GRAFT_SOURCE_PG", url); checkBoundaries(t) })
+	}
+}
+func checkBoundaries(t *testing.T) {
 	for kind, ids := range map[string][]any{
 		"strings":   {"a", "a1", "aa", "z"},
 		"objectIDs": {bson.NewObjectID(), bson.NewObjectID(), bson.NewObjectID()},
@@ -79,5 +86,55 @@ func TestParallelBoundaries(t *testing.T) {
 			defer conn.Exec(ctx, "DROP TABLE "+pgx.Identifier{"public", name}.Sanitize())
 			defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
 		})
+	}
+}
+
+func TestBackendRanges(t *testing.T) {
+	url := os.Getenv("GRAFT_TEST_SOURCE_PG")
+	if url == "" {
+		t.Skip("requires the PostgreSQL backend")
+	}
+	coll, _ := integrationSource(t)
+	ctx := t.Context()
+	cfg, err := pgx.ParseConfig(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []int64{-9223372036854775808, -8, 0, 5, 9007199254740993, 9223372036854775807}
+	for _, id := range ids {
+		if _, err := coll.InsertOne(ctx, bson.M{"_id": id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := startCapture(ctx, url, "graft_test", coll.Name(), cfg.User, "", captureStart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.close()
+	parts, err := c.backendRanges(ctx, 3, 2)
+	if err != nil || len(parts) != 3 {
+		t.Fatalf("ranges: %v, %v", parts, err)
+	}
+	for i, r := range parts {
+		filter, err := r.filter()
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := coll.CountDocuments(ctx, filter)
+		if err != nil || n != 2 {
+			t.Fatalf("range %d: count=%d err=%v", i, n, err)
+		}
+		if i > 0 {
+			key := bson.RawValue{Type: bson.Type(r.lower[0]), Value: r.lower[1:]}
+			if key.Int64() != ids[2*i] {
+				t.Fatalf("wrong boundary %v", key)
+			}
+		}
+	}
+	if _, err := coll.InsertOne(ctx, bson.M{"_id": "mixed"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.backendRanges(ctx, 3, 2); err == nil {
+		t.Fatal("accepted mixed IDs")
 	}
 }
