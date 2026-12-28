@@ -158,3 +158,44 @@ func TestInvalidColumns(t *testing.T) {
 		}
 	}
 }
+
+func TestResume(t *testing.T) {
+	coll, conn := integrationSource(t)
+	ctx, name := t.Context(), coll.Name()
+	t.Setenv("GRAFT_BATCH_ROWS", "2")
+	_, err := coll.InsertMany(ctx, []any{bson.M{"_id": 3, "qty": "invalid"}, bson.M{"_id": 1, "qty": 10}, bson.M{"_id": 2, "qty": 20}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(spec string) (int64, int64, error) { return migrate(ctx, "graft_test", name, name, spec) }
+	if _, _, err := run("qty:bigint"); err == nil {
+		t.Fatal("expected invalid third row")
+	}
+	var copied int64
+	var hidden bool
+	err = conn.QueryRow(ctx, "SELECT copied,to_regclass($1) IS NULL FROM public.graft_checkpoints WHERE target=$2", "public."+name, name).Scan(&copied, &hidden)
+	if err != nil || copied != 2 || !hidden {
+		t.Fatalf("checkpoint %d, hidden %v: %v", copied, hidden, err)
+	}
+	if _, _, err := run("qty:text"); err == nil || !strings.Contains(err.Error(), "checkpoint mismatch") {
+		t.Fatalf("changed mapping: %v", err)
+	}
+	// Repair only the uncommitted test fixture.
+	if _, err := coll.UpdateOne(ctx, bson.M{"_id": 3}, bson.M{"$set": bson.M{"qty": 30}}); err != nil {
+		t.Fatal(err)
+	}
+	n, _, err := run("qty:bigint")
+	if err != nil || n != 1 {
+		t.Fatalf("resumed %d rows: %v", n, err)
+	}
+	table := pgx.Identifier{"public", name}.Sanitize()
+	defer conn.Exec(ctx, "DROP TABLE "+table)
+	var ok bool
+	err = conn.QueryRow(ctx, "SELECT count(*)=3 AND sum(qty)=60 AND NOT EXISTS (SELECT FROM public.graft_checkpoints WHERE target=$1) FROM "+table, name).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatalf("publication failed: %v", err)
+	}
+	if _, _, err := run("qty:bigint"); err == nil {
+		t.Fatal("overwrote completed table")
+	}
+}

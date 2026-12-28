@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -40,6 +42,13 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	if err != nil {
 		return 0, 0, err
 	}
+	var batch int64
+	if value, ok := os.LookupEnv("GRAFT_BATCH_ROWS"); ok {
+		batch, err = strconv.ParseInt(value, 10, 64)
+		if err != nil || batch <= 0 {
+			return 0, 0, fmt.Errorf("GRAFT_BATCH_ROWS must be a positive integer")
+		}
+	}
 	client, err := mongo.Connect(options.Client().ApplyURI(os.Getenv("FERRETDB_URI")))
 	if err != nil {
 		return 0, 0, err
@@ -58,11 +67,6 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	if err != nil {
 		return 0, 0, err
 	}
-	cursor, err := coll.Find(ctx, bson.D{})
-	if err != nil {
-		return 0, 0, err
-	}
-	defer cursor.Close(context.Background())
 	conn, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
 		return 0, 0, err
@@ -75,31 +79,98 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		fields = append(fields, col.name)
 		definitions = append(definitions, pgx.Identifier{col.name}.Sanitize()+" "+col.sqlType)
 	}
+	schema := " (" + strings.Join(definitions, ", ") + ")"
+	filter := bson.D{}
+	find := options.Find()
+	var copied int64
+	var idKind bson.Type
+	if batch > 0 {
+		signature := sha256.Sum256([]byte(strings.Join(append([]string{os.Getenv("FERRETDB_URI"), db, collection}, specs...), "\x00")))
+		stage, n, key, err := checkpoint(ctx, conn, name, schema, signature[:], expected)
+		if err != nil {
+			return 0, 0, err
+		}
+		table, copied, idKind = stage, n, key.Type
+		find.SetSort(bson.D{{Key: "_id", Value: 1}})
+		if copied > 0 {
+			filter = bson.D{{Key: "_id", Value: bson.M{"$gt": key}}}
+		}
+	}
+	cursor, err := coll.Find(ctx, filter, find)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer cursor.Close(context.Background())
 	var count, size int64
-	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, "CREATE TABLE "+table.Sanitize()+" ("+strings.Join(definitions, ", ")+")")
-		if err != nil {
-			return err
-		}
-		rows := pgx.CopyFromFunc(func() ([]any, error) {
-			if !cursor.Next(ctx) {
-				return nil, cursor.Err()
+	done := false
+	for !done {
+		err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+			if batch == 0 {
+				if _, err := tx.Exec(ctx, "CREATE TABLE "+table.Sanitize()+schema); err != nil {
+					return err
+				}
 			}
-			raw := cursor.Current
-			row, err := documentRow(raw, cols...)
-			size += int64(len(raw))
-			return row, err
+			var rowsRead int64
+			var key []byte
+			rows := pgx.CopyFromFunc(func() ([]any, error) {
+				if batch > 0 && rowsRead == batch {
+					return nil, nil
+				}
+				if !cursor.Next(ctx) {
+					done = true
+					return nil, cursor.Err()
+				}
+				raw := cursor.Current
+				row, err := documentRow(raw, cols...)
+				if err != nil {
+					return nil, err
+				}
+				if batch > 0 {
+					key = row[0].([]byte)
+					idType := bson.Type(key[0])
+					switch idType {
+					case bson.TypeObjectID, bson.TypeInt32, bson.TypeInt64, bson.TypeString:
+					default:
+						return nil, fmt.Errorf("unsupported resumable _id type %s", idType)
+					}
+					if idKind != 0 && idType != idKind {
+						return nil, fmt.Errorf("resumable copy requires a single _id type")
+					}
+					idKind = idType
+				}
+				rowsRead++
+				size += int64(len(raw))
+				return row, nil
+			})
+			n, err := tx.CopyFrom(ctx, table, fields, rows)
+			if err != nil {
+				return err
+			}
+			count += n
+			if copied+count > expected || (done && copied+count != expected) {
+				return fmt.Errorf("copied %d rows, expected %d", copied+count, expected)
+			}
+			if batch == 0 {
+				return nil
+			}
+			if done {
+				return publish(ctx, tx, table, name, expected)
+			}
+
+			tag, err := tx.Exec(ctx, "UPDATE public.graft_checkpoints SET copied=$2,last_id=$3 WHERE target=$1", name, copied+count, key)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return fmt.Errorf("checkpoint missing")
+			}
+			return nil
 		})
-		count, err = tx.CopyFrom(ctx, table, fields, rows)
 		if err != nil {
-			return err
+			return 0, 0, err
 		}
-		if count != expected {
-			return fmt.Errorf("copied %d rows, expected %d", count, expected)
-		}
-		return nil
-	})
-	return count, size, err
+	}
+	return count, size, nil
 }
 
 func documentRow(raw bson.Raw, cols ...column) ([]any, error) {
@@ -178,4 +249,68 @@ func (c column) convert(v bson.RawValue) (any, error) {
 		}
 	}
 	return nil, fmt.Errorf("field %q: cannot map BSON %s to %s", c.name, v.Type, c.sqlType)
+}
+
+func checkpoint(ctx context.Context, conn *pgx.Conn, name, schema string, signature []byte, expected int64) (pgx.Identifier, int64, bson.RawValue, error) {
+	var stage string
+	var copied int64
+	var last bson.RawValue
+	err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		var locked, exists bool
+		err := tx.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtextextended($1,0)),to_regclass($2) IS NOT NULL", name, pgx.Identifier{"public", name}.Sanitize()).Scan(&locked, &exists)
+		if err != nil {
+			return err
+		}
+		if !locked || exists || name == "graft_checkpoints" {
+			return fmt.Errorf("target %q already exists or is busy", name)
+		}
+		_, err = tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS public.graft_checkpoints (
+ target text PRIMARY KEY, stage text UNIQUE NOT NULL, signature bytea NOT NULL,
+ expected bigint NOT NULL, copied bigint NOT NULL DEFAULT 0, last_id bytea)`)
+		if err != nil {
+			return err
+		}
+		var key []byte
+		var matches bool
+		err = tx.QueryRow(ctx, `SELECT stage,copied,last_id,signature=$2 AND expected=$3
+ FROM public.graft_checkpoints WHERE target=$1`, name, signature, expected).Scan(&stage, &copied, &key, &matches)
+		if err == pgx.ErrNoRows {
+			stage = "graft_stage_" + bson.NewObjectID().Hex()
+			if _, err = tx.Exec(ctx, "CREATE TABLE "+pgx.Identifier{"public", stage}.Sanitize()+schema); err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, "INSERT INTO public.graft_checkpoints(target,stage,signature,expected) VALUES($1,$2,$3,$4)", name, stage, signature, expected)
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		if !matches || !strings.HasPrefix(stage, "graft_stage_") || !validIdentifier(stage) {
+			return fmt.Errorf("checkpoint mismatch for %q: check source, count and mappings", name)
+		}
+		if copied > 0 {
+			if len(key) == 0 {
+				return fmt.Errorf("missing checkpoint key")
+			}
+			last = bson.RawValue{Type: bson.Type(key[0]), Value: key[1:]}
+			return last.Validate()
+		}
+		return nil
+	})
+	return pgx.Identifier{"public", stage}, copied, last, err
+}
+
+func publish(ctx context.Context, tx pgx.Tx, table pgx.Identifier, name string, expected int64) error {
+	var actual int64
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+table.Sanitize()).Scan(&actual); err != nil {
+		return err
+	}
+	if actual != expected {
+		return fmt.Errorf("staged %d rows, expected %d", actual, expected)
+	}
+	if _, err := tx.Exec(ctx, "ALTER TABLE "+table.Sanitize()+" RENAME TO "+pgx.Identifier{name}.Sanitize()); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, "DELETE FROM public.graft_checkpoints WHERE target=$1", name)
+	return err
 }
