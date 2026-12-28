@@ -35,7 +35,7 @@ func TestDocumentRow(t *testing.T) {
 	}
 }
 
-func integrationSource(t *testing.T) (*mongo.Collection, *pgx.Conn) {
+func integrationSource(t testing.TB) (*mongo.Collection, *pgx.Conn) {
 	t.Helper()
 	uri, url := os.Getenv("GRAFT_TEST_FERRETDB_URI"), os.Getenv("GRAFT_TEST_DATABASE_URL")
 	if uri == "" || url == "" {

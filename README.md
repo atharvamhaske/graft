@@ -39,4 +39,17 @@ go test ./...
 go test -bench=DocumentRow -benchmem
 ```
 
-Set `GRAFT_TEST_FERRETDB_URI` and `GRAFT_TEST_DATABASE_URL` to disposable databases to include the mapped copy, rollback and restart tests. They create temporary collections in `graft_test` and tables in `public`. The benchmark measures conversion only. The CLI reports end-to-end throughput in source BSON bytes.
+Set `GRAFT_TEST_FERRETDB_URI` and `GRAFT_TEST_DATABASE_URL` to disposable databases to include the mapped copy, rollback and restart tests. They create temporary collections in `graft_test` and tables in `public`. The DocumentRow benchmark measures conversion only.
+
+## Benchmark a verified migration
+
+With both test connection variables set, run one migration per iteration against disposable databases.
+
+```sh
+GRAFT_BATCH_ROWS=2000 go test -run '^$' -bench '^BenchmarkMigration$' \
+  -benchtime=1x -benchmem -graft.rows=100000 -graft.payload=1024 -graft.shape=mixed
+```
+
+The generator uses a fixed seed and inserts in bounded batches. `fixed` uses the specified binary payload size for every document. `mixed` makes every hundredth payload 16 times larger. Allow space for both databases, indexes and transaction logs. For long runs set an appropriate `-timeout`.
+
+Timing includes connection setup, copying, checkpointing and verification. It excludes seeding and cleanup. MB/s uses source BSON bytes. B/op measures cumulative Go allocations per migration, not peak memory. Use `-benchtime=3x` to repeat against the same dataset.
