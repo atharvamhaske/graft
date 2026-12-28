@@ -6,6 +6,14 @@
 
 Copy one FerretDB collection into a new PostgreSQL table. The default mode requires paused writes.
 
+[Self-hosting, GKE, EKS and storage](docs/deployment.md)
+
+## How the copy works
+
+One worker reads a collection in order, like one person copying a book. With four workers, each gets a different section. Each saves its place after a batch commits. Sharing a busy disk can limit the speedup. All workers must finish before one coordinator checks the whole copy and makes it visible.
+
+For a learning exercise, use the [Go TDD series](https://www.youtube.com/playlist?list=PLMrAF6rR54XqjzAAHFyEVvq-1TpFe4A5w) alongside [One2N’s oplog exercise](https://one2n.io/go-bootcamp/go-projects/mongodb-oplog-to-sql-parser/mongodb-oplog-to-sql-parser-exercise). Trace a field update from BSON to SQL in the exercise. In Graft, follow the changed ID through [capture and replay](capture.go) to see how multiple edits become one final row.
+
 ## Quick start with Tilt
 
 Install Go, Docker with Buildx, kind, kubectl, OpenSSL and Tilt. From this directory, use a dedicated local cluster.
@@ -155,6 +163,15 @@ With all three test connection variables set to disposable databases, run the fo
 ```
 
 The upstream dump changes daily. Keep the extracted file for repeat runs. For a larger trial, point `-graft.geonames` at the extracted `allCountries.txt` and increase the timeout and database capacity.
+
+On the Apple M5 setup below, the two runs per worker count each verified 238,152 rows (103,993,314 BSON bytes). Both modes used pipelined verification. The second pair ran in reverse order with an additional seed batch byte limit outside the timer. The extracted file had SHA-256 `53a0e73dad7fc373981a9b4544a12aa434638857d0d2786a3a0d075650ddc16f`.
+
+| Copy workers | Trial times (s) | Mean documents/s | Mean MB/s |
+|---:|---:|---:|---:|
+| 1 | 27.76, 28.11 | 8,526 | 3.73 |
+| 4 | 26.23, 25.91 | 9,135 | 3.99 |
+
+Four workers processed about 7% more documents per second in this small sample. The entire collection still passes through the final wire check.
 
 ### Online cutover benchmark
 
