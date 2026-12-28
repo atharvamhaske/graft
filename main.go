@@ -103,6 +103,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		return 0, 0, err
 	}
 	defer cursor.Close(context.Background())
+	encoder := newRowEncoder()
 	var count, size int64
 	done := false
 	for !done {
@@ -123,7 +124,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 					return nil, cursor.Err()
 				}
 				raw := cursor.Current
-				row, err := documentRow(raw, cols...)
+				row, err := encoder.documentRow(raw, cols...)
 				if err != nil {
 					return nil, err
 				}
@@ -177,15 +178,28 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	return count, size, nil
 }
 
-func documentRow(raw bson.Raw, cols ...column) ([]any, error) {
+type rowEncoder struct {
+	buf bytes.Buffer
+	enc *bson.Encoder
+}
+
+func newRowEncoder() *rowEncoder {
+	e := new(rowEncoder)
+	e.enc = bson.NewEncoder(bson.NewExtJSONValueWriter(&e.buf, true, false))
+	return e
+}
+
+// The returned JSON aliases the encoder buffer until the next call.
+func (e *rowEncoder) documentRow(raw bson.Raw, cols ...column) ([]any, error) {
 	id, err := raw.LookupErr("_id")
 	if err != nil {
 		return nil, fmt.Errorf("missing _id: %w", err)
 	}
-	json, err := bson.MarshalExtJSON(raw, true, false)
-	if err != nil {
+	e.buf.Reset()
+	if err := e.enc.Encode(raw); err != nil {
 		return nil, err
 	}
+	json := bytes.TrimSuffix(e.buf.Bytes(), []byte("\n"))
 	row := make([]any, 3, 3+len(cols))
 	row[0], row[1], row[2] = append([]byte{byte(id.Type)}, id.Value...), json, []byte(raw)
 	for _, col := range cols {
@@ -325,6 +339,7 @@ func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Co
 		query += "," + pgx.Identifier{col.name}.Sanitize()
 	}
 	query += " FROM " + table.Sanitize() + " WHERE id=ANY($1::bytea[])"
+	encoder := newRowEncoder()
 	var checked int64
 	for {
 		keys := make([][]byte, 0, 1024)
@@ -332,7 +347,7 @@ func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Co
 		size := 0
 		for len(keys) < cap(keys) && size < 4<<20 && cursor.Next(ctx) {
 			raw := cursor.Current
-			row, err := documentRow(raw, cols...)
+			row, err := encoder.documentRow(raw, cols...)
 			if err != nil {
 				return err
 			}

@@ -23,7 +23,7 @@ func TestDocumentRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row, err := documentRow(raw)
+	row, err := newRowEncoder().documentRow(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +88,9 @@ func BenchmarkDocumentRow(b *testing.B) {
 	}
 	b.SetBytes(int64(len(raw)))
 	b.ReportAllocs()
+	encoder := newRowEncoder()
 	for b.Loop() {
-		if _, err := documentRow(raw); err != nil {
+		if _, err := encoder.documentRow(raw); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -104,7 +105,7 @@ func TestMappedRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row, err := documentRow(raw, cols...)
+	row, err := newRowEncoder().documentRow(raw, cols...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,5 +232,31 @@ func TestResume(t *testing.T) {
 	}
 	if _, _, err := run("qty:bigint"); err == nil {
 		t.Fatal("overwrote completed table")
+	}
+}
+
+func TestCanonicalRows(t *testing.T) {
+	encoder := newRowEncoder()
+	for _, value := range []any{
+		bson.A{true, nil, "<tag>\n", int64(9007199254740993), bson.DateTime(-1)},
+		bson.Binary{Subtype: 0x80, Data: bytes.Repeat([]byte{0, 255}, 8192)},
+		bson.D{{Key: "nested", Value: 1.25}},
+		"short",
+	} {
+		raw, err := bson.Marshal(bson.D{{Key: "_id", Value: bson.NewObjectID()}, {Key: "value", Value: value}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := bson.MarshalExtJSON(bson.Raw(raw), true, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := encoder.documentRow(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(row[1].([]byte), want) {
+			t.Fatalf("canonical JSON differs for %T", value)
+		}
 	}
 }
