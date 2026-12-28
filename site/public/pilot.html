@@ -13,7 +13,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/graft.svg">
   <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=pilot-gateway">
+  <link rel="stylesheet" href="/styles.css?v=bento">
 </head>
 <body class="bg-white font-sans text-ink antialiased selection:bg-indigo-100">
   <div class="page">
@@ -139,23 +139,67 @@
           <a class="mt-3 inline-block text-sm font-medium text-accent hover:underline" href="https://github.com/atharvamhaske/graft/blob/8f9ca4b/pilot/evidence/pinecone-check.json">Original receipt on GitHub ↗</a>
         </details>
       </section>
-      <section id="audit" class="mx-auto my-16 grid max-w-5xl gap-10 border-t border-line pt-12 md:my-24 md:grid-cols-2 md:gap-16">
-        <div>
-          <h2 class="text-3xl font-semibold tracking-tight">Check the evidence</h2>
-          <p class="mt-4 leading-relaxed text-muted">Download the signed audit with all 1,000 row hashes, the quantity mismatch and the recovery timeline. Verify the ZIP in your browser or <a class="text-accent hover:underline" href="https://github.com/atharvamhaske/graft/tree/main/pilot#verify-an-audit">check the signature locally</a>.</p>
-          <div class="mt-6 flex flex-wrap gap-3"><button id="verify" class="action primary">Verify ZIP</button><a id="zip" download href="/evidence/87f475ebd41a.zip" class="action bg-white shadow-lift">Download ZIP ↓</a></div>
-          <output id="check-result" class="mt-4 block break-all text-sm text-muted" aria-live="polite"></output>
+      <section id="audit" class="mx-auto my-16 max-w-5xl scroll-mt-6 md:my-24" aria-labelledby="audit-title">
+        <div class="mb-6 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p class="mb-2 font-mono text-xs uppercase tracking-widest text-accent">Run 87f475ebd41a</p>
+            <h2 id="audit-title" class="text-4xl font-semibold tracking-[-.045em]">Inside the rehearsal</h2>
+          </div>
+          <a class="text-sm font-medium text-accent hover:underline" href="/evidence/87f475ebd41a.json">Download run JSON ↗</a>
         </div>
-        <div id="local">
-          <h2 class="text-3xl font-semibold tracking-tight">Run it locally</h2>
-          <p class="mt-4 leading-relaxed text-muted">With Go, Make and Docker installed, run the same test using disposable Docker volumes.</p>
-          <pre data-label="Terminal"><code>git clone https://github.com/atharvamhaske/graft.git
+        <div class="grid gap-4 md:grid-cols-5">
+          <article class="min-w-0 rounded-2xl border border-line bg-white p-5 shadow-sm sm:p-7 md:col-span-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-xl font-semibold tracking-tight">Phase timing</h3>
+              <div class="tabs flex text-xs font-medium text-muted" role="group" aria-label="Timing units">
+                <button class="rounded-lg px-3 py-2" data-unit="seconds" aria-pressed="true">Time</button>
+                <button class="rounded-lg px-3 py-2" data-unit="percent" aria-pressed="false">Share</button>
+              </div>
+            </div>
+            <p class="mb-4 mt-2 text-sm text-muted" id="timing-note">Measured CLI and worker durations</p>
+            <div id="timings" aria-label="Choose a phase to inspect its timing"></div>
+            <p id="phase-stat" class="mt-4 border-t border-line pt-4 text-sm leading-relaxed text-muted" aria-live="polite"></p>
+          </article>
+          <article class="min-w-0 rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-white p-5 shadow-sm sm:p-7 md:col-span-2">
+            <h3 class="text-xl font-semibold tracking-tight">Row inspector</h3>
+            <p class="mt-2 text-sm text-muted" id="row-status" role="status">Checking the recorded row hashes…</p>
+            <div class="my-5 flex items-center justify-between gap-2">
+              <label for="order" class="text-sm font-medium">Order ID</label>
+              <input type="number" inputmode="numeric" id="order" class="w-24 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-right font-mono text-sm shadow-sm" min="0" max="999" value="42" disabled>
+            </div>
+            <input class="w-full cursor-pointer accent-accent" type="range" min="0" max="999" value="42" id="order-range" aria-label="Browse orders" disabled>
+            <div class="mb-5 flex justify-between font-mono text-xs text-muted"><span>0</span><span>999</span></div>
+            <div class="rounded-xl border border-indigo-100 bg-white p-4">
+              <p class="mb-2 text-xs font-medium text-muted">BSON · SHA-256</p>
+              <output id="row-hash" for="order order-range" class="block break-all font-mono text-xs leading-relaxed text-indigo-900"></output>
+            </div>
+            <button id="return-order" class="mt-4 text-sm font-medium text-accent hover:underline" disabled>Show order 42</button>
+          </article>
+          <article class="min-w-0 rounded-2xl border border-line p-5 shadow-sm sm:p-7 md:col-span-2">
+            <svg aria-hidden="true" class="mb-5 size-10 text-accent" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 3 34 9v10q0 11-14 18Q6 30 6 19V9z" fill="#eef2ff"/><path d="m13 19 5 5 9-10"/></svg>
+            <h3 class="text-xl font-semibold tracking-tight">Signed audit</h3>
+            <p class="my-3 text-sm leading-relaxed text-muted">Check the ZIP against its recorded SHA-256. Change one byte in memory to see how a mismatch is detected.</p>
+            <div class="my-4 flex flex-wrap gap-2">
+              <button id="verify" class="action primary">Verify ZIP</button>
+              <button id="tamper" class="action bg-white shadow-lift disabled:cursor-not-allowed disabled:opacity-50" disabled>Change a byte</button>
+            </div>
+            <output id="check-result" class="block break-all text-sm leading-relaxed text-muted" aria-live="polite"></output>
+            <div class="mt-5 flex flex-wrap gap-4 text-sm font-medium text-accent">
+              <a id="zip" download href="/evidence/87f475ebd41a.zip" class="hover:underline">Download ZIP ↓</a>
+              <a class="hover:underline" href="https://github.com/atharvamhaske/graft/tree/main/pilot#verify-an-audit">Verify signature ↗</a>
+            </div>
+          </article>
+          <article id="local" class="min-w-0 scroll-mt-5 rounded-2xl border border-line bg-canvas p-5 shadow-sm sm:p-7 md:col-span-3">
+            <h3 class="text-xl font-semibold tracking-tight">Run it locally</h3>
+            <p class="mt-2 text-sm leading-relaxed text-muted">Use Go, Make and Docker to rehearse with disposable volumes.</p>
+            <pre data-label="Terminal"><code>git clone https://github.com/atharvamhaske/graft.git
 cd graft
 docker pull postgres:16
 docker pull ghcr.io/ferretdb/ferretdb:1.24.0
 make -C pilot local
 cd pilot &amp;&amp; bin/pilot serve</code></pre>
-          <a class="text-sm font-medium text-accent" href="https://github.com/atharvamhaske/graft/tree/main/pilot">Read the Pilot guide ↗</a>
+            <a class="text-sm font-medium text-accent hover:underline" href="https://github.com/atharvamhaske/graft/tree/main/pilot">Open the Pilot guide ↗</a>
+          </article>
         </div>
       </section>
     </main>
@@ -180,5 +224,5 @@ cd pilot &amp;&amp; bin/pilot serve</code></pre>
   </div>
   <script src="/valley.js"></script>
   <script src="/copy.js"></script>
-  <script src="/pilot.js?v=valley"></script>
+  <script src="/pilot.js?v=bento"></script>
 </body></html>
