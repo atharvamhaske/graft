@@ -1,13 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"flag"
 	"fmt"
-	"html/template"
+	"io/fs"
 	"log"
 	"net/http"
 	"os/exec"
@@ -15,19 +14,17 @@ import (
 	"time"
 )
 
-//go:embed index.html
-var index string
-
-//go:embed style.css
-var stylesheet string
+//go:embed all:out
+var export embed.FS
 
 type dashboard struct {
 	contextName, namespace string
-	page                   *template.Template
 	run                    func(context.Context, ...string) ([]byte, error)
 }
 
 type migration struct {
+	Snapshot                                                                           *struct{ Action, Name string }
+	Started, Finished                                                                  string
 	Name, Database, Collection, Table, Phase, Message, Job, WorkerJob, Created, Reader string
 	Workers, WorkerPods, Partitions, BatchRows, Active, Succeeded, Failed              int
 	Online                                                                             bool
@@ -49,7 +46,7 @@ func main() {
 		log.Fatal("provide a context, namespace and valid port")
 	}
 	addr := "127.0.0.1:" + strconv.Itoa(*port)
-	d := dashboard{contextName: *contextName, namespace: *namespace, page: template.Must(template.New("index").Parse(index)), run: func(ctx context.Context, args ...string) ([]byte, error) {
+	d := dashboard{contextName: *contextName, namespace: *namespace, run: func(ctx context.Context, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, "kubectl", args...)
 		cmd.WaitDelay = time.Second
 		return cmd.Output()
@@ -85,6 +82,10 @@ func (d dashboard) load(ctx context.Context, v *view) error {
 	v.Total = len(list.Items)
 	for _, item := range list.Items {
 		m := item.Spec
+		if m.Mappings == nil {
+			m.Mappings = []string{}
+		}
+		m.Conditions = []string{}
 		m.Name, m.Created = item.Metadata.Name, item.Metadata.CreationTimestamp
 		m.Job, m.WorkerJob = item.Status.JobName, item.Status.WorkerJobName
 		m.Phase, m.Message = item.Status.Phase, item.Status.Message
@@ -107,7 +108,11 @@ func (d dashboard) load(ctx context.Context, v *view) error {
 	}
 	type jobStatus struct {
 		Active, Succeeded, Failed int
-		Conditions                []struct{ Type, Status, Reason string }
+		StartTime, CompletionTime time.Time
+		Conditions                []struct {
+			Type, Status, Reason string
+			LastTransitionTime   time.Time
+		}
 	}
 	var jobs struct {
 		Items []struct {
@@ -124,19 +129,40 @@ func (d dashboard) load(ctx context.Context, v *view) error {
 	}
 	for i := range v.Migrations {
 		m := &v.Migrations[i]
+		var started, finished time.Time
+		allDone := m.Job != ""
 		for _, name := range []string{m.Job, m.WorkerJob} {
 			if name == "" {
 				continue
 			}
 			job := byName[name]
+			if !job.StartTime.IsZero() && (started.IsZero() || job.StartTime.Before(started)) {
+				started = job.StartTime
+			}
+			end := job.CompletionTime
 			m.Active += job.Active
 			m.Succeeded += job.Succeeded
 			m.Failed += job.Failed
 			for _, c := range job.Conditions {
 				if c.Status == "True" {
+					if end.IsZero() && (c.Type == "Failed" || c.Type == "Complete") {
+						end = c.LastTransitionTime
+					}
 					m.Conditions = append(m.Conditions, name+" · "+c.Type+" "+c.Reason)
 				}
 			}
+			if end.IsZero() {
+				allDone = false
+			}
+			if end.After(finished) {
+				finished = end
+			}
+		}
+		if !started.IsZero() {
+			m.Started = started.UTC().Format(time.RFC3339)
+		}
+		if allDone && !finished.IsZero() {
+			m.Finished = finished.UTC().Format(time.RFC3339)
 		}
 	}
 	return nil
@@ -171,26 +197,20 @@ func (d dashboard) handler(addr string) http.Handler {
 		}
 		http.Redirect(w, r, "/?applied=1", http.StatusSeeOther)
 	})
-	mux.HandleFunc("GET /style.css", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/css; charset=utf-8")
-		fmt.Fprint(w, stylesheet)
-	})
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		v := view{Context: d.contextName, Namespace: d.namespace}
-		if r.URL.Query().Get("applied") == "1" {
-			v.Notice = "Sample applied. Refresh to check its progress."
-		}
+	files, err := fs.Sub(export, "out")
+	if err != nil {
+		panic(err)
+	}
+	mux.Handle("GET /", http.FileServerFS(files))
+	mux.HandleFunc("GET /api/overview", func(w http.ResponseWriter, r *http.Request) {
+		v := view{Context: d.contextName, Namespace: d.namespace, Migrations: []migration{}}
 		if err := d.load(r.Context(), &v); err != nil {
-			v.Error = err.Error()
+			v.Error = "Could not load Kubernetes status. Check the context, namespace and kubectl access."
 		}
-		var body bytes.Buffer
-		if err := d.page.Execute(&body, v); err != nil {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if err := json.NewEncoder(w).Encode(v); err != nil {
 			log.Print(err)
-			http.Error(w, "Cannot render dashboard", 500)
-			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(body.Bytes())
 	})
 	protected := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

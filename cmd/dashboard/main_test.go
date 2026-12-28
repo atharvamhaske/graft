@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
-	"html/template"
+	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,25 +12,54 @@ import (
 )
 
 func TestStatus(t *testing.T) {
-	d := dashboard{contextName: "kind-graft-dev", namespace: "default", page: template.Must(template.New("test").Parse(`{{.Total}} {{.Succeeded}} {{range .Migrations}}{{.Name}} {{.Table}} {{.Phase}} {{.Succeeded}} {{.Workers}} {{.Reader}} {{.Message}}{{end}}`))}
+	d := dashboard{contextName: "kind-graft-dev", namespace: "default"}
 	d.run = func(ctx context.Context, args ...string) ([]byte, error) {
 		if _, ok := ctx.Deadline(); !ok {
 			t.Error("missing timeout")
 		}
 		switch strings.Join(args, " ") {
 		case "--context kind-graft-dev --namespace default get graftmigrations -o json":
-			return []byte(`{"items":[{"metadata":{"name":"todos"},"spec":{"table":"eval_todos","workers":4,"reader":"postgres"},"status":{"phase":"Succeeded","message":"<bad>","jobName":"main","workerJobName":"workers"}}]}`), nil
+			return []byte(`{"items":[{"metadata":{"name":"todos","creationTimestamp":"2026-01-01T10:00:00Z"},"spec":{"table":"eval_todos","workers":4,"reader":"postgres"},"status":{"phase":"Succeeded","message":"<bad>","jobName":"main","workerJobName":"workers"}},{"metadata":{"name":"backup"},"spec":{"snapshot":{"action":"stage","name":"jan"}},"status":{"phase":"Running","jobName":"backup"}}]}`), nil
 		case "--context kind-graft-dev --namespace default get jobs -o json":
-			return []byte(`{"items":[{"metadata":{"name":"main"},"status":{"succeeded":1}},{"metadata":{"name":"workers"},"status":{"succeeded":2}},{"metadata":{"name":"other"},"status":{"succeeded":9}}]}`), nil
+			return []byte(`{"items":[{"metadata":{"name":"main"},"status":{"succeeded":1,"startTime":"2026-01-01T10:00:02Z","completionTime":"2026-01-01T10:10:00Z"}},{"metadata":{"name":"workers"},"status":{"succeeded":2,"startTime":"2026-01-01T10:00:01Z","completionTime":"2026-01-01T10:09:00Z"}},{"metadata":{"name":"other"},"status":{"succeeded":9}}]}`), nil
 		default:
 			t.Fatalf("unexpected kubectl arguments %v", args)
 			return nil, nil
 		}
 	}
+	v := overview(t, d)
+	if v.Total != 2 || v.Succeeded != 1 || v.Running != 1 || len(v.Migrations) != 2 {
+		t.Fatal(v)
+	}
+	m := v.Migrations[0]
+	if m.Name != "todos" || m.Snapshot != nil || m.Table != "eval_todos" || m.Phase != "Succeeded" || m.Succeeded != 3 || m.Workers != 4 || m.Reader != "postgres" || m.Message != "<bad>" {
+		t.Fatal(m)
+	}
+	if m.Created != "2026-01-01T10:00:00Z" || m.Started != "2026-01-01T10:00:01Z" || m.Finished != "2026-01-01T10:10:00Z" {
+		t.Fatal(m)
+	}
+	backup := v.Migrations[1]
+	if backup.Snapshot == nil || backup.Snapshot.Action != "stage" || backup.Snapshot.Name != "jan" || backup.Finished != "" {
+		t.Fatal(backup)
+	}
+}
+
+func overview(t *testing.T, d dashboard) view {
+	t.Helper()
 	w := httptest.NewRecorder()
-	d.handler("127.0.0.1:8080").ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/", nil))
-	if got := w.Body.String(); got != "1 1 todos eval_todos Succeeded 3 4 postgres &lt;bad&gt;" {
-		t.Fatal(got)
+	d.handler("127.0.0.1:8080").ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/api/overview", nil))
+	var v view
+	if !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") || json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Migrations == nil || !strings.Contains(w.Body.String(), `"Migrations":[`) {
+		t.Fatal(w.Body.String())
+	}
+	return v
+}
+
+func TestOverviewFailure(t *testing.T) {
+	d := dashboard{run: func(context.Context, ...string) ([]byte, error) { return nil, errors.New("sensitive token") }}
+	v := overview(t, d)
+	if v.Error == "" || strings.Contains(v.Error, "sensitive") || len(v.Migrations) > 0 {
+		t.Fatal(v)
 	}
 }
 
@@ -65,14 +96,20 @@ func TestLaunch(t *testing.T) {
 }
 
 func TestEmbeddedPage(t *testing.T) {
-	page := template.Must(template.New("index").Parse(index))
-	var out strings.Builder
-	if err := page.Execute(&out, view{Migrations: []migration{{Name: "demo", Phase: "Running", Message: "<unsafe>", Table: "target", Workers: 1, Partitions: 1}}}); err != nil {
-		t.Fatal(err)
+	h := dashboard{}.handler("127.0.0.1:8080")
+	scripts, err := fs.Glob(export, "out/_next/static/chunks/*.js")
+	if err != nil || len(scripts) == 0 {
+		t.Fatal("missing Next.js scripts", err)
 	}
-	for _, want := range []string{"demo", "target", "1 worker · 1 partition", "&lt;unsafe&gt;", `action="/launch"`} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("missing %q", want)
+	for _, path := range []string{"/", strings.TrimPrefix(scripts[0], "out"), "/main.go"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080"+path, nil))
+		if path == "/main.go" {
+			if w.Code != 404 {
+				t.Error("served Go source")
+			}
+		} else if w.Code != 200 || w.Body.Len() == 0 {
+			t.Errorf("GET %s: %d", path, w.Code)
 		}
 	}
 }
