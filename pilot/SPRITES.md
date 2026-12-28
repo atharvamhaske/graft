@@ -9,18 +9,38 @@ Run workstation commands from the `pilot/` directory of the Graft checkout.
 Check the personal organization from an authenticated workstation.
 
 ```sh
-fly billing show -o personal
-fly billing credits -o personal
-fly sprites list -o personal
+export ORG=personal
+fly billing show -o "$ORG"
+fly billing credits -o "$ORG"
+fly sprites list -o "$ORG"
 ```
 
 Check the active plan and remaining allowance in the Fly dashboard. Purchased credit and included usage are separate. Adding a card to Developer does not put the organization on Free. On the [Free plan](https://docs.fly.io/about/free-plan), exceeding the monthly allowance with a card triggers a switch to Developer and charges for the full month. The allowance is not a spending cap. Stop if access is restricted or the rehearsal could exceed the approved credit.
 
 Pilot needs all three Free plan Sprite slots for the template, agent and temporary fork. Wait for any previous fork to finish deleting before starting the next run.
 
+## Check connections before starting compute
+
+For an automated rehearsal, configure Box, Pinecone and the [Fly private network](https://docs.fly.io/sprites/sprites-2/fly-private-network/) in the same organization first. Keep credentials in Fly. Limit access to the agent. A name prefix also matches longer names, so check the matching Sprites before saving.
+
+Run this read-only check from the workstation with Bash or Zsh and jq. It prints missing provider names without printing account details. Stop on a nonzero exit. No Sprite needs to be running.
+
+```sh
+(
+  set -eo pipefail
+  fly sprites api -o "$ORG" /v1/oauth/connections |
+    jq -e 'if (.connections | type) != "array" then error("Missing connector list")
+           else (["box","pinecone","fly"] - [.connections[].provider]) as $missing
+           | if $missing == [] then "Providers configured"
+             else error("Missing providers: " + ($missing | join(", "))) end end'
+)
+```
+
+The [organization list](https://docs.fly.io/sprites/api/connectors/list-connectors) only confirms configuration. Before seeding the database, check the actual agent grants using the commands below. Only a real gateway request confirms access to the selected file or index.
+
 ## Prepare the template
 
-Set ORG to the authorized Sprites organization slug. Run `make linux` for Linux amd64. Verify the Sprite architecture before pushing binaries. Create the template with `fly sprites create -o "$ORG" pilot-template --skip-console`. On that Sprite, install PostgreSQL 18 and the Linux [FerretDB 1.24.0](https://github.com/FerretDB/FerretDB/releases/tag/v1.24.0) executable matching that architecture. Create `/opt/pilot` with the command below before installing FerretDB. Run the fixture as the unprivileged Sprite user. Put `initdb`, `pg_ctl` and `createdb` on the noninteractive PATH, and put FerretDB at `/opt/pilot/ferretdb`. Reserve ports 55432 and 57017 for Pilot. Keep this Sprite private, with no connector grants or automations.
+Set ORG to the authorized Sprites organization slug. Run `make linux` for Linux amd64. Verify the Sprite architecture before pushing binaries. Create the template with `fly sprites create -o "$ORG" pilot-template --skip-console --idle-timeout 30s --max-cpus 2 --max-ram-gb 2`. On that Sprite, install PostgreSQL 18 and the Linux [FerretDB 1.24.0](https://github.com/FerretDB/FerretDB/releases/tag/v1.24.0) executable matching that architecture. Create `/opt/pilot` with the command below before installing FerretDB. Run the fixture as the unprivileged Sprite user. Put `initdb`, `pg_ctl` and `createdb` on the noninteractive PATH, and put FerretDB at `/opt/pilot/ferretdb`. Reserve ports 55432 and 57017 for Pilot. Keep this Sprite private, with no connector grants or automations.
 
 From the workstation, prepare the template directory. The default Sprite user needs passwordless sudo for directory setup and permissions on [root-owned uploads](https://docs.fly.io/sprites/sprites-2/troubleshooting).
 
@@ -41,9 +61,16 @@ Confirm 1,000 fixture rows and a clean exit. Each phase stops FerretDB and Postg
 
 ## Set up the agent
 
-Create the agent with `fly sprites create -o "$ORG" pilot-agent --skip-console`. Give only this Sprite access to the [connector gateway](https://docs.fly.io/sprites/sprites-2/connectors/). Authorize Box using the Fly dashboard and allow reads of one runbook file and uploads to a dedicated audit folder. For Pinecone, configure an integrated embedding index with input field `text` and namespace `graft`. Set credentials in the Fly dashboard only.
+Create the agent with `fly sprites create -o "$ORG" pilot-agent --skip-console --idle-timeout 30s --max-cpus 1 --max-ram-gb 1`. Give only this Sprite access to the [connector gateway](https://docs.fly.io/sprites/sprites-2/connectors/). Authorize Box using the Fly dashboard and allow reads of one runbook file and uploads to a dedicated audit folder. For Pinecone, configure an integrated embedding index with input field `text` and namespace `graft`. Set credentials in the Fly dashboard only.
 
-Run `sprite-env connectors find box` and `sprite-env connectors find pinecone` in the agent. Confirm the granted routes against each provider's API usage example. Configure the following nonsecret settings.
+Check the grants from the workstation after creating the agent.
+
+```sh
+fly sprites connectors find -o "$ORG" -s pilot-agent --json box
+fly sprites connectors find -o "$ORG" -s pilot-agent --json pinecone
+```
+
+An available connector still needs authorization. A restricted connector needs an access policy change. Confirm the granted routes against each provider's API usage example. Configure the following nonsecret settings.
 
 | Setting | Value |
 |---|---|
