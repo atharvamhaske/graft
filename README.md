@@ -77,7 +77,7 @@ Sequential verification does each step in order. Pipelining lets Graft prepare t
 
 [One2N vs Graft](docs/benchmarks.md#one2n-and-graft-on-identical-events) · [Sling vs Graft](docs/benchmarks.md#graft-and-sling-on-the-same-collection) · [Five-million-order restart](docs/benchmarks.md#five-million-orders-with-a-forced-restart)
 
-[Petabyte validation](docs/benchmarks.md#petabyte-validation) covered every chunk key and a partial restore at the final offset. The largest completed synthetic transfer was [64 GiB per pass](docs/benchmarks.md#large-snapshot-stream-on-a-mac).
+[Run the Kubernetes database benchmark](docs/benchmarks.md#run-a-database-benchmark-on-kubernetes) to check real transfers across pods. [Petabyte validation](docs/benchmarks.md#petabyte-validation) covered every chunk key and a partial restore at the final offset. The largest completed synthetic transfer was [64 GiB per pass](docs/benchmarks.md#large-snapshot-stream-on-a-mac).
 
 ## Documentation
 

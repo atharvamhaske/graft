@@ -312,6 +312,33 @@ go test -timeout=0 -count=1 -v -run '^TestSnapshotStream$' . -graft.snapshot-byt
 
 A production claim still requires a persisted source, an independent object store and a PostgreSQL target sized for the raw data, JSON, indexes and WAL. Record verified bytes, wall time, failed attempts, recovered checkpoints and the independent destination comparison. Do not extrapolate throughput from the key walk.
 
+## Run a database benchmark on Kubernetes
+
+The [indexed Job](../deploy/scale.yaml) runs two pods at a time. Each index owns a different range of integer IDs. The [Go test](../database_scale_test.go) writes 1,024-byte BSON documents to FerretDB, runs Graft and reads every PostgreSQL row back. It regenerates each payload from its ID and checks the primary key, BSON bytes and total size.
+
+Use disposable databases and a namespace with the [graft-connections Secret](../deploy/README.md). The source must allow collection creation and deletion in `graft_test`. The destination must allow table creation and deletion in `public`. On kind, build the test binary for the node architecture. Keep this image separate from the importer.
+
+```sh
+build=$(mktemp -d)
+CGO_ENABLED=0 GOOS=linux go test -c -trimpath -o "$build/graft" .
+docker build --load -f deploy/Dockerfile -t graft-scale:local "$build"
+kind load docker-image graft-scale:local --name graft-dev
+job=$(kubectl create -f deploy/scale.yaml -o name)
+kubectl wait --for=condition=complete "$job" --timeout=15m
+kubectl get "$job" -o jsonpath='{.status}'
+kubectl logs -l "job-name=${job#*/}" --tail=-1 | grep verified_bytes
+```
+
+The default covers 64 MiB. Expect completed indexes `0-3` and `16777216` verified bytes per index. Count each successful index once. Use Job start and completion times for end-to-end throughput. The per-pod migration timer excludes seeding, independent verification and cleanup.
+
+On kind with FerretDB 1.24 and PostgreSQL 16, we raised each shard to 64 MiB and deleted the pod for index 0 during its run. Kubernetes recorded one failed attempt and replaced it. All four indexes finished in 48 seconds, covering 262,144 unique IDs and 268,435,456 verified BSON bytes. The replacement regenerated the same range in a fresh collection. The killed pod left a source collection behind. We removed the disposable namespace and its database volumes.
+
+### Plan a cumulative petabyte
+
+Set `completions: 100000` and `-graft.shard-bytes=10000000000` for exactly 1 PB across 100,000 migrations. Kubernetes accepted this configuration in a server dry run. The full workload has not run. Each successful pod deletes its data, so this measures cumulative traffic across independent tables. A single petabyte table needs a separate capacity test.
+
+Run one 10 GB shard first. Budget space for both databases, JSON, indexes and WAL per active pod. Adjust the two-hour pod timeout and retry limit from that pilot. For multiple nodes, push the benchmark image to your registry and pin its digest. Archive pod logs as they finish, record the Job UID and check that every index from 0 through 99,999 succeeded. A killed process can leave test data behind. Discard the isolated databases after the run.
+
 ## Large snapshot stream on a Mac
 
 Use [TestSnapshotStream](../snapshot_stream_test.go) to exercise the S3 client with more data than fits in memory. Run from the repository root. The size is in GiB of BSON per pass.
