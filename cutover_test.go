@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -63,22 +64,30 @@ func TestCutoverWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer source.Close(context.Background())
+	defer func() {
+		if err := source.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	}()
 	var physical string
 	if err := source.QueryRow(ctx, "SELECT _jsonb->>'table' FROM graft_test._ferretdb_database_metadata WHERE _jsonb->>'_id'=$1", name).Scan(&physical); err != nil {
 		t.Fatal(err)
 	}
 	relation := pgx.Identifier{"graft_test", physical}.Sanitize()
 	table := pgx.Identifier{"public", name}.Sanitize()
-	defer conn.Exec(t.Context(), "DROP TABLE IF EXISTS "+table)
-	defer conn.Exec(t.Context(), "DELETE FROM public.graft_completions WHERE target=$1", name)
+	defer cleanupSQL(t, conn, "DROP TABLE IF EXISTS "+table)
+	defer cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
 
 	// Allow COPY and replay, but hold verification until the late writer queues.
 	gate, err := conn.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer gate.Rollback(context.Background())
+	defer func() {
+		if err := gate.Rollback(context.Background()); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+			t.Error(err)
+		}
+	}()
 	staging := pgx.Identifier{"public", stage}.Sanitize()
 	if _, err := gate.Exec(ctx, "LOCK TABLE "+staging+" IN ROW EXCLUSIVE MODE"); err != nil {
 		t.Fatal(err)

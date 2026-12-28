@@ -127,10 +127,14 @@ func checkRestoreResume(t *testing.T, count int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close(context.Background())
+	defer func() {
+		if err := conn.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	}()
 	table := pgx.Identifier{"public", name}.Sanitize()
-	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+table)
-	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	defer cleanupSQL(t, conn, "DROP TABLE IF EXISTS "+table)
+	defer cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
 
 	// Withhold the middle chunk until after the first restore fails.
 	hash := sha256.New()

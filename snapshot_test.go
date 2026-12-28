@@ -93,8 +93,8 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	}
 	t.Setenv("FERRETDB_URI", "")
 	table := pgx.Identifier{"public", name}.Sanitize()
-	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+table)
-	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	defer cleanupSQL(t, conn, "DROP TABLE IF EXISTS "+table)
+	defer cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
 	for range 2 {
 		if err := snap.restore(ctx, name, []string{"qty:bigint"}); err != nil {
 			t.Fatal(err)

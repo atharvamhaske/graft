@@ -72,7 +72,7 @@ func TestSQLExportRoundTrip(t *testing.T) {
 	}
 	run := func(script string) error { return runPSQL(t, psql, conn.Config(), script) }
 	table := pgx.Identifier{"public", target}.Sanitize()
-	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+table)
+	defer cleanupSQL(t, conn, "DROP TABLE IF EXISTS "+table)
 	script := out.String()
 	_, body, ok := strings.Cut(script, "FROM stdin;\n")
 	if !ok {
@@ -96,7 +96,7 @@ func TestSQLExportRoundTrip(t *testing.T) {
 		t.Fatal("replaced existing table")
 	}
 	want := pgx.Identifier{"public", name}.Sanitize()
-	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+want)
+	defer cleanupSQL(t, conn, "DROP TABLE IF EXISTS "+want)
 	if _, _, err := migrate(ctx, "graft_test", name, name, specs...); err != nil {
 		t.Fatal(err)
 	}

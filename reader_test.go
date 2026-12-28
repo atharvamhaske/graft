@@ -48,8 +48,8 @@ func TestDirectReader(t *testing.T) {
 		}
 	}
 	table := pgx.Identifier{"public", name}.Sanitize()
-	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+table)
-	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	defer cleanupSQL(t, conn, "DROP TABLE IF EXISTS "+table)
+	defer cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
 	if n, _, err := migrate(ctx, "graft_test", name, name, "_id:text"); err != nil || n != 6 {
 		t.Fatalf("copied %d: %v", n, err)
 	}

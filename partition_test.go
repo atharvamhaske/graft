@@ -33,7 +33,7 @@ func TestPartitionedTarget(t *testing.T) {
 	}
 	t.Setenv("GRAFT_PARTITIONS", "8")
 	table := pgx.Identifier{"public", name}.Sanitize()
-	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+table)
+	defer cleanupSQL(t, conn, "DROP TABLE IF EXISTS "+table)
 	run := func() (int64, int64, error) { return migrate(ctx, "graft_test", name, name, "qty:bigint") }
 	check := func() {
 		t.Helper()
@@ -51,7 +51,7 @@ func TestPartitionedTarget(t *testing.T) {
 	}
 	t.Setenv("GRAFT_WORKERS", "3")
 	t.Setenv("GRAFT_BATCH_ROWS", "25")
-	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	defer cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
 	if _, _, err := run(); err != nil {
 		t.Fatal(err)
 	}

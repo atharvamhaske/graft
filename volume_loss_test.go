@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,6 +30,8 @@ func TestKindVolumeLoss(t *testing.T) {
 		t.Fatal("use a kind context and a disposable GRAFT_TEST_S3_URI")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Minute)
+	var forwards sync.WaitGroup
+	defer forwards.Wait()
 	defer cancel()
 	ns := "graft-loss-" + bson.NewObjectID().Hex()
 	snap, err := openSnapshot(ctx, prefix+"/"+ns)
@@ -88,10 +91,11 @@ func TestKindVolumeLoss(t *testing.T) {
 		}
 		reader := bufio.NewReader(stdout)
 		line, err := reader.ReadString('\n')
-		go func() {
-			io.Copy(io.Discard, reader)
-			cmd.Wait()
-		}()
+		forwards.Go(func() {
+			// A pod restart or cancellation ends the tunnel.
+			_, _ = io.Copy(io.Discard, reader)
+			_ = cmd.Wait()
+		})
 		addr, _, ok := strings.Cut(strings.TrimPrefix(line, "Forwarding from "), " -> ")
 		host, _, parseErr := net.SplitHostPort(addr)
 		if err != nil || !ok || parseErr != nil || host != "127.0.0.1" {
@@ -135,7 +139,11 @@ func TestKindVolumeLoss(t *testing.T) {
 	run("", "rollout", "status", "deployment/graft-backend", "--timeout=2m")
 	t.Setenv("FERRETDB_URI", "mongodb://postgres:"+password+"@"+forward("ferretdb", "27017")+"/?authMechanism=PLAIN")
 	before := connect()
-	defer before.Close(ctx)
+	defer func() {
+		if err := before.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
 	first := systemID(before)
 	// Deployment readiness can precede Service routing inside the cluster.
 	ready, stop := context.WithTimeout(ctx, time.Minute)
@@ -163,7 +171,9 @@ func TestKindVolumeLoss(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("original %s, digest %s", first, want)
-	before.Close(ctx)
+	if err := before.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
 	run("", "delete", "deployment", "ferretdb", "graft-backend", "graft-target", "--cascade=foreground", "--timeout=2m")
 	if pods := run("", "get", "pods", "-o", "name"); pods != "" {
 		t.Fatalf("database pods remain: %s", pods)
@@ -171,7 +181,11 @@ func TestKindVolumeLoss(t *testing.T) {
 	t.Setenv("FERRETDB_URI", "")
 	run(target, "apply", "-f", "-")
 	after := connect()
-	defer after.Close(ctx)
+	defer func() {
+		if err := after.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
 	second := systemID(after)
 	if first == second {
 		t.Fatal("original database survived")

@@ -75,7 +75,11 @@ func TestDistributedResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer owner.Close(ctx)
+	defer func() {
+		if err := owner.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
 	if _, err := owner.Exec(ctx, "SELECT pg_advisory_lock(hashtext($1),0)", stage); err != nil {
 		t.Fatal(err)
 	}
@@ -99,8 +103,8 @@ func TestDistributedResume(t *testing.T) {
 		}
 		if blocked {
 			cancel()
-			<-result
-			t.Fatal("range commit blocked by parent checkpoint")
+			workerErr := <-result
+			t.Fatalf("range commit blocked by parent checkpoint, worker returned %v", workerErr)
 		}
 		if copied == 30 {
 			break
@@ -113,7 +117,9 @@ func TestDistributedResume(t *testing.T) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	owner.Close(ctx)
+	if err := owner.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err := <-result; err != nil {
 		t.Fatal(err)
 	}
@@ -127,8 +133,8 @@ func TestDistributedResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	table := pgx.Identifier{"public", name}.Sanitize()
-	defer conn.Exec(ctx, "DROP TABLE "+table)
-	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	defer cleanupSQL(t, conn, "DROP TABLE "+table)
+	defer cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
 	var ok bool
 	if err := conn.QueryRow(ctx, "SELECT count(*)=40 AND sum(qty)=780 FROM "+table).Scan(&ok); err != nil || !ok {
 		t.Fatalf("publication: %v", err)

@@ -63,9 +63,13 @@ func TestOplogReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close(ctx)
+	defer func() {
+		if err := conn.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
 	name := "oplog_" + bson.NewObjectID().Hex()
-	defer conn.Exec(ctx, "DROP SCHEMA IF EXISTS "+name+" CASCADE")
+	defer cleanupSQL(t, conn, "DROP SCHEMA IF EXISTS "+name+" CASCADE")
 	const events = `[
 	{"ns":"db.orders","op":"i","o":{"_id":"a","customer":"O'Brien\n\\.\n","qty":9007199254740993,"paid":false,"items":[{"n":1}],"box":{"keep":1,"old":2,"lines":[{"n":1,"sku":"a"}],"ids":[1,2,3]}}},
 	{"ns":"db.orders","op":"i","o":{"_id":"b","qty":2}},

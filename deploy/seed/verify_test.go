@@ -31,7 +31,11 @@ func TestMigratedOrders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close(ctx)
+	defer func() {
+		if err := conn.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
 	table := pgx.Identifier{"public", *ordersTable}.Sanitize()
 	rows, err := conn.Query(ctx, "SELECT id,raw_bson,document::text,_id,customer,qty,paid FROM "+table+" ORDER BY _id")
 	if err != nil {

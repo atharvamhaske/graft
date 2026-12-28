@@ -43,11 +43,15 @@ func BenchmarkSnapshotChunk(b *testing.B) {
 			}
 		case strings.HasPrefix(r.URL.Path, "/snapshots/stage/"):
 			w.WriteHeader(http.StatusNotFound)
-			io.WriteString(w, "<Error><Code>NoSuchKey</Code></Error>")
+			if _, err := io.WriteString(w, "<Error><Code>NoSuchKey</Code></Error>"); err != nil {
+				b.Error(err)
+			}
 		default:
 			w.Header().Set("X-Amz-Checksum-Sha256", checksum)
 			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-			w.Write(data)
+			if _, err := w.Write(data); err != nil {
+				b.Error(err)
+			}
 		}
 	}))
 	defer server.Close()
@@ -105,7 +109,11 @@ func BenchmarkSnapshotRestore(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	defer conn.Close(context.Background())
+	defer func() {
+		if err := conn.Close(context.Background()); err != nil {
+			b.Error(err)
+		}
+	}()
 	name := "bench_" + bson.NewObjectID().Hex()
 	table := pgx.Identifier{"public", name}.Sanitize()
 	for b.Loop() {

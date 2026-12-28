@@ -39,8 +39,8 @@ func TestParallelResume(t *testing.T) {
 		t.Fatalf("copied %d after %d: %v", n, copied, err)
 	}
 	table := pgx.Identifier{"public", name}.Sanitize()
-	defer conn.Exec(ctx, "DROP TABLE "+table)
-	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	defer cleanupSQL(t, conn, "DROP TABLE "+table)
+	defer cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
 	var ok bool
 	if err := conn.QueryRow(ctx, "SELECT count(*)=15 AND sum(qty)=105 AND NOT EXISTS(SELECT FROM public.graft_ranges WHERE target=$1) FROM "+table, name).Scan(&ok); err != nil || !ok {
 		t.Fatalf("invalid published result: %v", err)
@@ -83,8 +83,8 @@ func checkBoundaries(t *testing.T) {
 			if err != nil || n != int64(len(ids)) {
 				t.Fatalf("copied %d: %v", n, err)
 			}
-			defer conn.Exec(ctx, "DROP TABLE "+pgx.Identifier{"public", name}.Sanitize())
-			defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+			defer cleanupSQL(t, conn, "DROP TABLE "+pgx.Identifier{"public", name}.Sanitize())
+			defer cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
 		})
 	}
 }
@@ -110,7 +110,11 @@ func TestBackendRanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.close()
+	defer func() {
+		if err := c.close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	parts, err := c.backendRanges(ctx, 3, 2, false)
 	if err != nil || len(parts) != 3 {
 		t.Fatalf("ranges: %v, %v", parts, err)

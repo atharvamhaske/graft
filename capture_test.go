@@ -31,7 +31,7 @@ func testCapture(t *testing.T, direct bool) {
 		t.Fatal(err)
 	}
 	table := pgx.Identifier{"public", name}
-	defer conn.Exec(ctx, "DROP TABLE "+table.Sanitize())
+	defer cleanupSQL(t, conn, "DROP TABLE "+table.Sanitize())
 	cfg, err := pgx.ParseConfig(url)
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +134,11 @@ func testResumeCapture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer source.Close(ctx)
+	defer func() {
+		if err := source.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
 	var physical, trigger string
 	if err := source.QueryRow(ctx, `SELECT m._jsonb->>'table', t.tgname
  FROM graft_test._ferretdb_database_metadata m JOIN pg_trigger t
@@ -166,8 +170,8 @@ func testResumeCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	table := pgx.Identifier{"public", name}.Sanitize()
-	defer conn.Exec(ctx, "DROP TABLE "+table)
-	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	defer cleanupSQL(t, conn, "DROP TABLE "+table)
+	defer cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
 	var ok bool
 	if err := conn.QueryRow(ctx, "SELECT count(*)=4 AND sum(qty)=112 FROM "+table).Scan(&ok); err != nil || !ok {
 		t.Fatalf("incorrect replay: %v", err)

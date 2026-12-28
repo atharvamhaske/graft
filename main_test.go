@@ -49,15 +49,27 @@ func integrationSource(t testing.TB) (*mongo.Collection, *pgx.Conn) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { client.Disconnect(context.Background()) })
+	t.Cleanup(func() {
+		if err := client.Disconnect(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { conn.Close(context.Background()) })
+	t.Cleanup(func() {
+		if err := conn.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
 	name := "graft_" + bson.NewObjectID().Hex()
 	coll := client.Database("graft_test").Collection(name)
-	t.Cleanup(func() { coll.Drop(context.Background()) })
+	t.Cleanup(func() {
+		if err := coll.Drop(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
 	return coll, conn
 }
 
@@ -136,7 +148,7 @@ func TestMappedCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	table := pgx.Identifier{"public", name}.Sanitize()
-	defer conn.Exec(ctx, "DROP TABLE "+table)
+	defer cleanupSQL(t, conn, "DROP TABLE "+table)
 	var ok bool
 	err = conn.QueryRow(ctx, `SELECT count(*)=2 AND max("order")=9007199254740993 AND min("order")=3 AND count(paid)=1 AND bool_and(paid) AND sum(price)=5.5 FROM `+table).Scan(&ok)
 	if err != nil || !ok {
@@ -244,13 +256,13 @@ func TestResume(t *testing.T) {
 		t.Fatalf("resumed %d rows: %v", n, err)
 	}
 	table := pgx.Identifier{"public", name}.Sanitize()
-	defer conn.Exec(ctx, "DROP TABLE "+table)
+	defer cleanupSQL(t, conn, "DROP TABLE "+table)
 	var ok bool
 	err = conn.QueryRow(ctx, "SELECT count(*)=3 AND sum(qty)=60 AND NOT EXISTS (SELECT FROM public.graft_checkpoints WHERE target=$1) FROM "+table, name).Scan(&ok)
 	if err != nil || !ok {
 		t.Fatalf("publication failed: %v", err)
 	}
-	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	defer cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
 	if n, size, err := run("qty:bigint"); err != nil || n != 0 || size != 0 {
 		t.Fatalf("completed retry copied %d rows, %d bytes: %v", n, size, err)
 	}
@@ -269,7 +281,7 @@ func TestResume(t *testing.T) {
 	if _, err := conn.Exec(ctx, "ALTER TABLE "+table+" RENAME TO "+name+"_old; CREATE TABLE "+table+" AS TABLE public."+name+"_old"); err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Exec(ctx, "DROP TABLE public."+name+"_old")
+	defer cleanupSQL(t, conn, "DROP TABLE public."+name+"_old")
 	if _, _, err := run("qty:bigint"); err == nil {
 		t.Fatal("accepted a replacement table")
 	}
@@ -316,7 +328,7 @@ func TestVerificationStopsOnFirstBadBatch(t *testing.T) {
 	if _, _, err := migrate(ctx, "graft_test", coll.Name(), coll.Name()); err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Exec(t.Context(), "DROP TABLE "+table.Sanitize())
+	defer cleanupSQL(t, conn, "DROP TABLE "+table.Sanitize())
 	err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "UPDATE "+table.Sanitize()+" SET raw_bson=''::bytea"); err != nil {
 			return err
@@ -354,7 +366,7 @@ func TestBusyTarget(t *testing.T) {
 	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock(hashtextextended($1,0))", name); err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+pgx.Identifier{"public", name}.Sanitize())
+	defer cleanupSQL(t, conn, "DROP TABLE IF EXISTS "+pgx.Identifier{"public", name}.Sanitize())
 	if _, _, err := migrate(ctx, "graft_test", name, name); err == nil || !strings.Contains(err.Error(), "busy") {
 		t.Fatalf("unbatched competitor: %v", err)
 	}
@@ -377,8 +389,8 @@ func TestPublishedRunRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	table := pgx.Identifier{"public", name}.Sanitize()
-	defer conn.Exec(ctx, "DROP TABLE "+table)
-	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	defer cleanupSQL(t, conn, "DROP TABLE "+table)
+	defer cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
 	if _, err := coll.InsertOne(ctx, bson.M{"_id": 2, "qty": 4}); err != nil {
 		t.Fatal(err)
 	}
@@ -409,5 +421,14 @@ func TestPublishedRunRetry(t *testing.T) {
 	}
 	if err := run(); err == nil || !strings.Contains(err.Error(), "expected 1") {
 		t.Fatalf("truncated table: %v", err)
+	}
+}
+
+func cleanupSQL(t testing.TB, conn *pgx.Conn, sql string, args ...any) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if _, err := conn.Exec(ctx, sql, args...); err != nil {
+		t.Errorf("cleanup: %v", err)
 	}
 }

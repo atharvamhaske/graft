@@ -25,13 +25,19 @@ func TestObjectStore(t *testing.T) {
 				w.Header().Set("X-Amz-Checksum-Sha256", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 			}
 			if r.URL.Path == "/snapshots/run/truncated" {
-				w.Write(data[:3])
+				if _, err := w.Write(data[:3]); err != nil {
+					t.Error(err)
+				}
 				return
 			}
-			w.Write(data)
+			if _, err := w.Write(data); err != nil {
+				t.Error(err)
+			}
 		case "/snapshots/run/missing":
 			w.WriteHeader(http.StatusNotFound)
-			io.WriteString(w, "<Error><Code>NoSuchKey</Code></Error>")
+			if _, err := io.WriteString(w, "<Error><Code>NoSuchKey</Code></Error>"); err != nil {
+				t.Error(err)
+			}
 		case "/snapshots/run/new", "/snapshots/run/existing":
 			switch r.Method {
 			case http.MethodPut:
@@ -44,7 +50,9 @@ func TestObjectStore(t *testing.T) {
 				}
 			case http.MethodGet:
 				w.(http.Flusher).Flush()
-				w.Write(data)
+				if _, err := w.Write(data); err != nil {
+					t.Error(err)
+				}
 			default:
 				t.Errorf("unexpected method %q", r.Method)
 			}
@@ -128,10 +136,14 @@ func TestSnapshotUploadAfterGap(t *testing.T) {
 		}
 		if key == "0000000000000001.chunk" {
 			w.WriteHeader(http.StatusNotFound)
-			io.WriteString(w, "<Error><Code>NoSuchKey</Code></Error>")
+			if _, err := io.WriteString(w, "<Error><Code>NoSuchKey</Code></Error>"); err != nil {
+				t.Error(err)
+			}
 			return
 		}
-		io.WriteString(w, "stored")
+		if _, err := io.WriteString(w, "stored"); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 	t.Setenv("GRAFT_S3_ENDPOINT", server.URL)

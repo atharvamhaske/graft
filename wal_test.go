@@ -24,7 +24,7 @@ func TestAsyncCommitRejected(t *testing.T) {
 	q.Set("synchronous_commit", "off")
 	dsn.RawQuery = q.Encode()
 	t.Setenv("DATABASE_URL", dsn.String())
-	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+pgx.Identifier{"public", name}.Sanitize())
+	defer cleanupSQL(t, conn, "DROP TABLE IF EXISTS "+pgx.Identifier{"public", name}.Sanitize())
 	if _, _, err := migrate(ctx, "graft_test", name, name); err == nil || !strings.Contains(err.Error(), "synchronous_commit") {
 		t.Fatalf("unsafe commit allowed: %v", err)
 	}
@@ -52,10 +52,10 @@ func testUnloggedResume(t *testing.T, partitioned bool) {
 		t.Fatal(err)
 	}
 	table := pgx.Identifier{"public", stage}.Sanitize()
-	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+table)
-	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+pgx.Identifier{"public", name}.Sanitize())
-	defer conn.Exec(ctx, "DELETE FROM graft_checkpoints WHERE target=$1", name)
-	defer conn.Exec(ctx, "DELETE FROM graft_completions WHERE target=$1", name)
+	defer cleanupSQL(t, conn, "DROP TABLE IF EXISTS "+table)
+	defer cleanupSQL(t, conn, "DROP TABLE IF EXISTS "+pgx.Identifier{"public", name}.Sanitize())
+	defer cleanupSQL(t, conn, "DELETE FROM graft_checkpoints WHERE target=$1", name)
+	defer cleanupSQL(t, conn, "DELETE FROM graft_completions WHERE target=$1", name)
 	if _, err := coll.UpdateOne(ctx, bson.M{"_id": 2}, bson.M{"$set": bson.M{"qty": 2}}); err != nil {
 		t.Fatal(err)
 	}
@@ -92,8 +92,8 @@ func TestUnloggedPublishedTableRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	table := pgx.Identifier{"public", name}.Sanitize()
-	defer conn.Exec(ctx, "DROP TABLE "+table)
-	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	defer cleanupSQL(t, conn, "DROP TABLE "+table)
+	defer cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
 	if _, err := conn.Exec(ctx, "ALTER TABLE "+table+" SET UNLOGGED"); err != nil {
 		t.Fatal(err)
 	}

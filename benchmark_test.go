@@ -101,7 +101,11 @@ func seedGeoNames(ctx context.Context, b testing.TB, coll *mongo.Collection) int
 	if err != nil {
 		b.Fatal(err)
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			b.Error(err)
+		}
+	}()
 	scan := bufio.NewScanner(file)
 	scan.Buffer(nil, 1<<20)
 	var rows int64
@@ -231,7 +235,7 @@ func benchmarkCutover(b *testing.B, direct bool) {
 	if _, _, err := migrate(ctx, "graft_test", name, name, "qty:bigint"); err != nil {
 		b.Fatal(err)
 	}
-	defer conn.Exec(ctx, "DROP TABLE "+table.Sanitize())
+	defer cleanupSQL(b, conn, "DROP TABLE "+table.Sanitize())
 	c, err := openCapture(ctx, url, "graft_test", name, cfg.User)
 	if err != nil {
 		b.Fatal(err)
