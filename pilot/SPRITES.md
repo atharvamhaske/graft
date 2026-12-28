@@ -1,6 +1,6 @@
 # Rehearsing on Sprites 2
 
-[Run 87f475ebd41a](https://pilot-agent-bkt2q.sprites.app/?run=87f475ebd41a) used the Fly CLI to checkpoint, fork, inject a fault, restore and verify 1,000 rows on Sprites. The database ran inside the fork. The workstation drove the CLI and signed the audit. This run did not use the private controller, Box or Pinecone.
+[Run 87f475ebd41a](https://graft-db.pages.dev/pilot#run) used the Fly CLI to checkpoint, fork, inject a fault, restore and verify 1,000 rows on Sprites. The database ran inside the fork. The workstation drove the CLI and signed the audit. This run did not use the private controller, Box or Pinecone.
 
 Run workstation commands from the `pilot/` directory of the Graft checkout.
 
