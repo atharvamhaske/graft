@@ -21,6 +21,13 @@
     font-weight: 100 900;
     src: url('/mono.woff2') format('woff2');
   }
+  html {
+    --nav-height: calc(4rem + 1px);
+    scroll-padding-top: var(--nav-height);
+  }
+  @screen sm {
+    html { --nav-height: calc(4.5rem + 1px); }
+  }
   :focus-visible { @apply outline-2 outline-offset-4 outline-accent; }
 }
 
@@ -32,7 +39,9 @@
     .page { margin-inline: max(8vw, 50vw - 37.5rem); }
   }
   .page > header {
-    @apply relative z-10 bg-white;
+    @apply sticky top-0 z-20 bg-white supports-[backdrop-filter]:bg-white/90 supports-[backdrop-filter]:backdrop-blur-md;
+    min-height: var(--nav-height);
+    box-shadow: 0 4px 12px -9px #25234d30;
   }
   .hero {
     background: linear-gradient(#fafaff, white 70%);
@@ -72,7 +81,8 @@
     @apply grid gap-8 py-8 md:grid-cols-[185px_minmax(0,1fr)] md:py-12 xl:grid-cols-[210px_minmax(0,1fr)_185px] xl:gap-[4vw];
   }
   .guides nav {
-    @apply flex flex-wrap gap-1 self-start text-sm text-muted md:sticky md:top-8 md:grid;
+    @apply flex flex-wrap gap-1 self-start text-sm text-muted md:sticky md:grid;
+    top: calc(var(--nav-height) + 2rem);
   }
   .guides nav h2 { @apply w-full px-3 py-1.5 font-semibold text-ink; }
   .guides nav a + h2 { @apply mt-3; }
