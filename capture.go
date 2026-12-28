@@ -27,34 +27,43 @@ type capture struct {
 	keep                     bool
 }
 
-func startCapture(ctx context.Context, url, db, collection, role, durableID string, mode captureMode) (*capture, error) {
+func openCapture(ctx context.Context, url, db, collection, role string) (*capture, error) {
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		return nil, err
 	}
+	metadata := pgx.Identifier{db, "_ferretdb_database_metadata"}.Sanitize()
+	var physical, owner string
+	if err := conn.QueryRow(ctx, "SELECT _jsonb->>'table', current_user::text FROM "+metadata+" WHERE _jsonb->>'_id'=$1", collection).Scan(&physical, &owner); err != nil {
+		conn.Close(context.Background())
+		return nil, fmt.Errorf("resolve FerretDB collection: %w", err)
+	}
+	if owner != role {
+		conn.Close(context.Background())
+		return nil, fmt.Errorf("source PostgreSQL and FerretDB roles must match")
+	}
+	return &capture{conn: conn, source: pgx.Identifier{db, physical}.Sanitize(), keep: true}, nil
+}
+
+func (c *capture) count(ctx context.Context) (int64, error) {
+	var count int64
+	err := c.conn.QueryRow(ctx, "SELECT count(*) FROM "+c.source).Scan(&count)
+	return count, err
+}
+
+func (c *capture) start(ctx context.Context, durableID string, mode captureMode) error {
 	name := "graft_changes_" + bson.NewObjectID().Hex()
 	if durableID != "" {
 		name = "graft_changes_" + durableID
 	}
-	c := &capture{conn: conn, journal: pgx.Identifier{"public", name}.Sanitize(), trigger: pgx.Identifier{name}.Sanitize(), function: "pg_temp.graft_changed"}
+	c.trigger = pgx.Identifier{name}.Sanitize()
+	c.journal = pgx.Identifier{"public", name}.Sanitize()
+	c.function = "pg_temp.graft_changed"
 	if durableID != "" {
 		c.function = c.journal
-		c.keep = mode != captureCleanup
 	}
-	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-		var sameRole bool
-		if err := tx.QueryRow(ctx, "SELECT current_user::text=$1", role).Scan(&sameRole); err != nil {
-			return err
-		}
-		if !sameRole {
-			return fmt.Errorf("source PostgreSQL and FerretDB roles must match")
-		}
-		metadata := pgx.Identifier{db, "_ferretdb_database_metadata"}.Sanitize()
-		var physical string
-		if err := tx.QueryRow(ctx, "SELECT _jsonb->>'table' FROM "+metadata+" WHERE _jsonb->>'_id'=$1", collection).Scan(&physical); err != nil {
-			return fmt.Errorf("resolve FerretDB collection: %w", err)
-		}
-		c.source = pgx.Identifier{db, physical}.Sanitize()
+	keep := durableID != "" && mode != captureCleanup
+	err := pgx.BeginFunc(ctx, c.conn, func(tx pgx.Tx) error {
 		if durableID != "" {
 			var present, active bool
 			err := tx.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL, EXISTS (
@@ -64,7 +73,7 @@ func startCapture(ctx context.Context, url, db, collection, role, durableID stri
 				return err
 			}
 			if mode == captureCleanup && !present && !active {
-				c.keep = true
+				keep = true
 				return nil
 			}
 			if present && active {
@@ -86,11 +95,10 @@ func startCapture(ctx context.Context, url, db, collection, role, durableID stri
  FOR EACH ROW EXECUTE FUNCTION `+c.function+`()`)
 		return err
 	})
-	if err != nil {
-		conn.Close(context.Background())
-		return nil, err
+	if err == nil {
+		c.keep = keep
 	}
-	return c, nil
+	return err
 }
 
 func (c *capture) close() error {

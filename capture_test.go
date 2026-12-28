@@ -30,7 +30,7 @@ func TestCapture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := startCapture(ctx, url, "graft_test", name, cfg.User, "", captureStart)
+	c, err := openCapture(ctx, url, "graft_test", name, cfg.User)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,6 +39,12 @@ func TestCapture(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	if n, err := c.count(ctx); err != nil || n != 3 {
+		t.Fatalf("backend count: %d, %v", n, err)
+	}
+	if err := c.start(ctx, "", captureStart); err != nil {
+		t.Fatal(err)
+	}
 	for _, id := range []any{int32(1), oid, oid} {
 		if _, err := coll.UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$inc": bson.M{"qty": 1}}); err != nil {
 			t.Fatal(err)

@@ -80,7 +80,25 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		return 0, 0, fmt.Errorf("collection %q not found", collection)
 	}
 	coll := source.Collection(collection)
-	expected, err := coll.CountDocuments(ctx, bson.D{})
+	var expected int64
+	var changes *capture
+	if liveURL != "" {
+		changes, err = openCapture(ctx, liveURL, db, collection, clientOptions.Auth.Username)
+		if err != nil {
+			return 0, 0, err
+		}
+		defer func() {
+			if changes == nil {
+				return
+			}
+			if err := changes.close(); err != nil {
+				log.Printf("capture cleanup failed for %s: %v", changes.journal, err)
+			}
+		}()
+		expected, err = changes.count(ctx)
+	} else {
+		expected, err = coll.CountDocuments(ctx, bson.D{})
+	}
 	if err != nil {
 		return 0, 0, err
 	}
@@ -123,11 +141,12 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 				return verify(ctx, tx, table, coll, cols, expected, signature[:])
 			})
 			if err == nil && durableID != "" {
-				cleanup, e := startCapture(ctx, liveURL, db, collection, clientOptions.Auth.Username, durableID, captureCleanup)
+				e := changes.start(ctx, durableID, captureCleanup)
 				if e != nil {
 					return 0, 0, e
 				}
-				err = cleanup.close()
+				err = changes.close()
+				changes = nil
 			}
 			if err == nil {
 				log.Printf("verified previously published table %q (%d rows)", name, expected)
@@ -140,24 +159,14 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			filter = bson.D{{Key: "_id", Value: bson.M{"$gt": key}}}
 		}
 	}
-	var changes *capture
-	if liveURL != "" {
+	if changes != nil {
 		mode := captureStart
 		if copied > 0 {
 			mode = captureResume
 		}
-		changes, err = startCapture(ctx, liveURL, db, collection, clientOptions.Auth.Username, durableID, mode)
-		if err != nil {
+		if err := changes.start(ctx, durableID, mode); err != nil {
 			return 0, 0, err
 		}
-		defer func() {
-			if changes == nil {
-				return
-			}
-			if err := changes.close(); err != nil {
-				log.Printf("capture cleanup failed for %s: %v", changes.journal, err)
-			}
-		}()
 	}
 	plan := copyPlan{changes: changes, coll: coll, table: table, fields: fields, cols: cols, batch: batch}
 	var count, size int64
@@ -197,7 +206,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 				if err := changes.reconcile(ctx, tx, table, coll, fields, cols); err != nil {
 					return err
 				}
-				expected, err = coll.CountDocuments(ctx, bson.D{})
+				expected, err = changes.count(ctx)
 				if err != nil {
 					return err
 				}

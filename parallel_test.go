@@ -106,7 +106,7 @@ func TestBackendRanges(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c, err := startCapture(ctx, url, "graft_test", coll.Name(), cfg.User, "", captureStart)
+	c, err := openCapture(ctx, url, "graft_test", coll.Name(), cfg.User)
 	if err != nil {
 		t.Fatal(err)
 	}
