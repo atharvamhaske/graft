@@ -84,6 +84,19 @@ func TestOplogReplay(t *testing.T) {
 		}
 		return runPSQL(t, psql, conn.Config(), script.String())
 	}
+	for _, change := range []string{
+		`{"op":"d","ns":"db.orders","o":{"_id":{"b":2,"a":1}}}`,
+		`{"op":"u","ns":"db.orders","o2":{"_id":{"b":2,"a":1}},"o":{"$v":2,"diff":{"u":{"qty":9}}}}`,
+	} {
+		input := `[{"op":"i","ns":"db.orders","o":{"_id":{"a":1,"b":2},"qty":1}},` + change + `]`
+		if err := run(input); err == nil {
+			t.Fatal("reordered object selector matched the wrong row")
+		}
+		var absent bool
+		if err := conn.QueryRow(ctx, "SELECT to_regnamespace($1) IS NULL", name).Scan(&absent); err != nil || !absent {
+			t.Fatalf("reordered selector left partial data: %v", err)
+		}
+	}
 	if err := run(strings.Replace(events, `"op":"d","o":{"_id":"b"}`, `"op":"d","o":{"_id":"missing"}`, 1)); err == nil {
 		t.Fatal("accepted delete of missing ID")
 	}
@@ -111,6 +124,35 @@ func TestOplogReplay(t *testing.T) {
 	}
 	if err := run(events); err == nil {
 		t.Fatal("replaced existing table")
+	}
+	const objectIDs = `[
+	{"ns":"db.orders_object","op":"i","o":{"_id":{"a":1,"b":{"x":9007199254740993,"y":"Ada"}},"qty":2}},
+	{"ns":"db.orders_object","op":"i","o":{"_id":{"a":1,"b":{"y":"Ada","x":9007199254740993}},"qty":3}},
+	{"ns":"db.orders_object","op":"i","o":{"_id":{"a":1,"b":{"x":9007199254740992,"y":"Ada"}},"qty":4}},
+	{"ns":"db.orders_object","op":"u","o2":{"_id":{ "a":10e-1, "b":{"x":9007199254740993.0,"y":"\u0041da"}}},"o":{"$v":2,"diff":{"u":{"qty":7}}}},
+	{"ns":"db.orders_object","op":"d","o":{"_id":{"a":1.0,"b":{"y":"Ada","x":9007199254740993}}}}
+	]`
+	if err := run(objectIDs); err != nil {
+		t.Fatal(err)
+	}
+	var matched bool
+	if err := conn.QueryRow(ctx, `SELECT count(*)=2 AND bool_and(
+		(_id='{"a":1,"b":{"x":9007199254740993,"y":"Ada"}}' AND qty=7)
+		OR (_id='{"a":1,"b":{"x":9007199254740992,"y":"Ada"}}' AND qty=4)
+	) FROM `+name+".orders_object").Scan(&matched); err != nil || !matched {
+		t.Fatalf("incorrect object IDs after replay: %v", err)
+	}
+}
+
+func TestOplogObjectID(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{`{ "key": [1.20e-2, -0.0, -300, 1E+3, 9007199254740993] }`, `{"key":[12e-3,0,-3e2,1e3,9007199254740993]}`},
+		{`{"z":{},"a":"\u0041","b":null}`, `{"z":{},"a":"A","b":null}`},
+	} {
+		_, key, err := oplogID([]byte(tc.input))
+		if err != nil || key != sqlText(tc.want) {
+			t.Errorf("ID %s became %s: %v", tc.input, key, err)
+		}
 	}
 }
 

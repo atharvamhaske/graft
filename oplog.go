@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -129,6 +131,70 @@ func oplogValue(raw jsontext.Value) (kind, literal string, err error) {
 	}
 }
 
+// jsonb discards object field order, which is part of a MongoDB document ID.
+func oplogID(id jsontext.Value) (kind, literal string, err error) {
+	if id.Kind() != '{' {
+		return oplogValue(id)
+	}
+	if err := id.Format(); err != nil {
+		return "", "", err
+	}
+	dec := jsontext.NewDecoder(bytes.NewReader(id))
+	var key strings.Builder
+	var start int64
+	for {
+		token, err := dec.ReadToken()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", "", err
+		}
+		if token.Kind() != '0' {
+			continue
+		}
+		n := token.String()
+		end := dec.InputOffset()
+		key.Write(id[start : end-int64(len(n))])
+		number, err := idNumber(n)
+		if err != nil {
+			return "", "", err
+		}
+		key.WriteString(number)
+		start = end
+	}
+	key.Write(id[start:])
+	return `text COLLATE "C"`, sqlText(key.String()), nil
+}
+
+// Keep equivalent numbers equal without rounding integer IDs through float64.
+func idNumber(n string) (string, error) {
+	unsigned, negative := strings.CutPrefix(n, "-")
+	mantissa, power, hasPower := strings.Cut(strings.Replace(unsigned, "E", "e", 1), "e")
+	var exponent int64
+	if hasPower {
+		var err error
+		exponent, err = strconv.ParseInt(power, 10, 32)
+		if err != nil {
+			return "", err
+		}
+	}
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	digits := strings.TrimLeft(whole+fraction, "0")
+	if digits == "" {
+		return "0", nil
+	}
+	significant := strings.TrimRight(digits, "0")
+	exponent += int64(len(digits) - len(significant) - len(fraction))
+	if negative {
+		significant = "-" + significant
+	}
+	if exponent == 0 {
+		return significant, nil
+	}
+	return significant + "e" + strconv.FormatInt(exponent, 10), nil
+}
+
 func (e oplogEntry) write(out *oplogWriter, tables map[string]*oplogTable) error {
 	var fields, nested map[string]jsontext.Value
 	var id jsontext.Value
@@ -168,7 +234,7 @@ func (e oplogEntry) write(out *oplogWriter, tables map[string]*oplogTable) error
 	default:
 		return fmt.Errorf("unsupported operation %q", e.Op)
 	}
-	kind, key, err := oplogValue(id)
+	kind, key, err := oplogID(id)
 	if err != nil || kind == "" || id.Kind() == '[' {
 		return fmt.Errorf("invalid _id")
 	}
