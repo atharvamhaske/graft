@@ -63,3 +63,16 @@ func TestLaunch(t *testing.T) {
 		}
 	}
 }
+
+func TestEmbeddedPage(t *testing.T) {
+	page := template.Must(template.New("index").Parse(index))
+	var out strings.Builder
+	if err := page.Execute(&out, view{Migrations: []migration{{Name: "demo", Phase: "Running", Message: "<unsafe>", Table: "target", Workers: 1, Partitions: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"demo", "target", "1 worker · 1 partition", "&lt;unsafe&gt;", `action="/launch"`} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}

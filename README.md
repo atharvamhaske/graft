@@ -34,6 +34,12 @@ Run `tilt trigger eval-jsonplaceholder` after startup to migrate both collection
 
 Stop Tilt with Ctrl+C. Run `tilt down` to remove the stack, including the cluster-wide CRD and all GraftMigration resources. Database storage is disposable and lost on pod replacement. Use this cluster only for the lab.
 
+## Local dashboard
+
+With Tilt running, use the same kubeconfig from the repository root and run `go run ./cmd/dashboard`. Open [the console](http://127.0.0.1:8080). Search migrations, expand a run for Job and pod details, or enable ten-second refresh. Run sample applies the orders or JSONPlaceholder manifests with your kubectl permissions. The console binds to loopback. Keep it local and use the disposable cluster for sample launches.
+
+The Go binary embeds compiled Tailwind CSS. After changing utility classes, rebuild with `(cd cmd/dashboard && npm ci && npm run build)`.
+
 ## Run the CLI
 
 Set `FERRETDB_URI` and `DATABASE_URL` in the environment. Pause writes before starting and keep them paused through verification. Graft cannot enforce this. The verification scan cannot protect against writes that arrive after it reads a document.
@@ -119,6 +125,8 @@ With `GRAFT_BATCH_ROWS`, use a single ID type. The trigger, function and journal
 Successful publication removes the capture objects. If cleanup fails, rerun while the source still matches the published copy. Never disable or delete capture objects during a migration. An abandoned migration keeps journaling until its trigger, function and table are removed.
 
 Without `GRAFT_BATCH_ROWS`, the copy uses one transaction and a session-scoped trigger. After a hard kill, confirm the session and trigger are gone before removing the orphaned `public.graft_changes_<id>` journal and restarting. Set `GRAFT_TEST_SOURCE_PG` alongside the test connection variables to exercise capture against a disposable PostgreSQL-backed source.
+
+Idle range polling waits a random 125–250 ms at first. The ceiling doubles to two seconds and resets on progress. This spreads database requests across waiting pods at the cost of up to two seconds of extra pickup latency. Job restart backoff is separate.
 
 ## Wire diagnostics
 
