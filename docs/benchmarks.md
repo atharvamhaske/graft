@@ -286,6 +286,32 @@ go test -race -count=1 -timeout=15m -v -run '^TestKindVolumeLoss$' .
 
 The local run used FerretDB 1.24, PostgreSQL 16 and SeaweedFS on the same Mac. All 200,000 rows matched. This tests recovery from a completed snapshot after temporary volume loss. It does not cover losing the object store, the host or changes made after staging.
 
+## Petabyte validation
+
+One decimal petabyte is 1,000,000,000,000,000 bytes. These tests cover the address range and failure handling. We have not copied a full petabyte between databases.
+
+| Test on the Apple M5 | What passed |
+|---|---|
+| [Full key range](../petabyte_test.go) | Four downloader goroutines delivered 119,209,290 consecutive keys in order, including a restart at chunk 524,289. The test took 65.23 s and peaked at 22.1 MiB resident memory. It moved keys only, so the time says nothing about payload throughput. |
+| [Final chunk](../petabyte_test.go) | With a simulated prefix of 976,562,495,488 rows, the real restore path fetched the last 4,620,288 bytes of BSON through a local S3 fixture. PostgreSQL committed 4,512 rows and advanced the checkpoint. Graft detected the missing prefix and refused publication. |
+| [Full stream](#large-snapshot-stream-on-a-mac) | The largest completed loopback transfer was 64 GiB of generated BSON per pass. |
+| [Partitioned database](../partition.go) | PostgreSQL 16.16 accepted all 1,024 hash partitions with default lock settings. A 100,000-order copy populated every partition with 64 to 133 rows. The independent checker matched all rows. This measures layout capacity on a small dataset. |
+
+Run from the repository root. Set `GRAFT_TEST_DATABASE_URL` to a disposable PostgreSQL database for the tail test. Without it, Go skips that test.
+
+```sh
+go test -timeout=15m -count=1 -v -run '^TestPetabytePlan$' . -graft.petabyte
+GRAFT_TEST_DATABASE_URL="${GRAFT_TEST_DATABASE_URL:?}" go test -race -count=1 -v -run '^TestPetabyteTail$' .
+```
+
+For a full synthetic stream, the following command generates one petabyte, sends it through the local HTTP fixture, then reads and checks another petabyte. It can occupy a machine for days. The fixture regenerates objects on demand and does not persist them. Start with `-graft.snapshot-bytes=1078362112` to exercise the same partial final chunk.
+
+```sh
+go test -timeout=0 -count=1 -v -run '^TestSnapshotStream$' . -graft.snapshot-bytes=1000000000000000
+```
+
+A production claim still requires a persisted source, an independent object store and a PostgreSQL target sized for the raw data, JSON, indexes and WAL. Record verified bytes, wall time, failed attempts, recovered checkpoints and the independent destination comparison. Do not extrapolate throughput from the key walk.
+
 ## Large snapshot stream on a Mac
 
 Use [TestSnapshotStream](../snapshot_stream_test.go) to exercise the S3 client with more data than fits in memory. Run from the repository root. The size is in GiB of BSON per pass.
@@ -435,6 +461,42 @@ For the throughput test, we generated one million inserts into `bench.orders`. F
 These timings exclude parsing, file transfer and comparison. All runs produced one million distinct IDs and a quantity sum of 500,000,500,000. A full join of the first pair found zero differences. Generating the grouped script took 1.33 seconds in one run and peaked at 21.5 MiB resident memory.
 
 Graft groups up to 1,000 adjacent inserts with matching columns. It starts a new batch when another row would push the combined value lists over 1 MiB. A large individual row stays intact. A schema change, update, delete or different insert shape ends the batch. Interleaved workloads may see much smaller gains.
+
+### One2N and Graft on identical events
+
+We built the [One2N Go reference CLI](https://github.com/one2nc/mongo-oplog-to-sql/tree/6e85931107adca97aca11fb6574b807b937bf505) without modifications and ran its default concurrent file mode. Each CLI read the same 100,000 inserts into `bench.orders`. Each generated script ran against an empty schema on PostgreSQL 16.16. We checked all IDs and fields after loading.
+
+| Build | Matching rows in three runs | Median generation | Median SQL replay |
+|---|---|---:|---:|
+| One2N `6e85931` | 99,902 / 99,925 / 99,935 | 0.18 s | 1.66 s, incomplete |
+| Graft `e565b23`, individual inserts | 100,000 / 100,000 / 100,000 | 0.14 s | 2.16 s |
+| Graft `d4eb35e`, grouped inserts | 100,000 / 100,000 / 100,000 | 0.14 s | 0.38 s |
+
+One2N returned success in all three runs, but each output file was missing trailing inserts. Those times do not represent completed migrations. This observation applies to the tested file mode and revision. It does not measure One2N's live database writer.
+
+To reproduce, generate one JSON array with this Go loop. Use a buffered writer `w` and flush it after the loop.
+
+```go
+fmt.Fprintln(w, "[")
+for i := range 100000 {
+    if i > 0 {
+        fmt.Fprintln(w, ",")
+    }
+    fmt.Fprintf(w, `{"ns":"bench.orders","op":"i","o":{"_id":"%024x","customer":"Ada","qty":%d,"paid":%t}}`, i, i+1, i%2 == 0)
+}
+fmt.Fprintln(w, "]")
+```
+
+Build One2N with `go build -o ref ./cmd/oplog-parser` in its checkout. Use an empty `.env`, an `out` directory and a fresh filename each time because the writer appends. Run `./ref -f orders.json -o run.sql` and `./graft --oplog-sql < orders.json > graft.sql`. We redirected diagnostic output away from the terminal. Run `psql -Xq -v ON_ERROR_STOP=1 -1 -f out/bench_run.sql` for One2N. Omit `-1` for Graft because its script includes a transaction. Use a fresh destination for each script. Timing started after copying each file into the database container and excluded this check.
+
+```sql
+SELECT count(*) FILTER (WHERE customer='Ada' AND paid=(i%2=0) AND qty=i+1) AS matching,
+       (SELECT count(*) FROM bench.orders) AS loaded
+FROM generate_series(0,99999) i
+LEFT JOIN bench.orders o ON o._id=lpad(to_hex(i),24,'0');
+```
+
+For a live FerretDB collection, use the [Sling comparison](#graft-and-sling-on-the-same-collection). It includes database reads, writes and CLI startup, so its timings are separate from oplog replay.
 
 ### Nested updates
 
