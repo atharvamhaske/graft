@@ -181,6 +181,25 @@ from partitioned_orders a full join recovered_orders b using (id);
 
 In one local trial, we interrupted a worker after observing 46,000 committed rows and the coordinator after all 24 ranges finished. The table stayed hidden until verification. Kubernetes recorded one failed attempt for each Job. The coordinator Job finished in 73 seconds including retry time. All 1,000,000 rows matched, with 56 MB of raw BSON. This tests pod replacement on one node. It does not cover losing the node or its storage.
 
+## Restore after losing both database volumes
+
+The [Go recovery test](../volume_loss_test.go) uses a new namespace on kind. It deletes only the database deployments it creates there. Their data lives on temporary `emptyDir` volumes. Keep the bucket outside those pods.
+
+Use a kind cluster with kubectl access to create and delete namespaces, workloads, Services and Secrets, forward pod ports and run `pg_isready` inside the destination pod. Configure [S3 access](migrations.md#s3-snapshots) on the machine running Go. Use a disposable prefix. The test removes its namespace and leaves the snapshot under a unique prefix for inspection.
+
+```sh
+export GRAFT_TEST_KIND_CONTEXT=kind-graft-dev
+export GRAFT_TEST_S3_URI=s3://my-test-bucket/recovery
+go test -race -count=1 -timeout=15m -v -run '^TestKindVolumeLoss$' .
+```
+
+1. Seed 200,000 FerretDB orders. Copy them directly into PostgreSQL and hash a binary export ordered by ID.
+2. Stage the same paused collection to S3. Delete FerretDB and both PostgreSQL deployments. Wait until no pods remain in the test namespace.
+3. Start only the destination. Check that its PostgreSQL system identifier changed and that it has neither the orders table nor a checkpoint table.
+4. Restore into eight partitions with four downloaders. Compare the row count and the SHA-256 digest of the ordered IDs, raw BSON, JSON text and mapped quantities.
+
+The local run used FerretDB 1.24, PostgreSQL 16 and SeaweedFS on the same Mac. All 200,000 rows matched. This tests recovery from a completed snapshot after temporary volume loss. It does not cover losing the object store, the host or changes made after staging.
+
 ## S3 chunk memory
 
 Run `go test -run '^$' -bench '^BenchmarkSnapshotChunk$' -benchmem -count=3`. The benchmark sends one 8 MiB chunk through the AWS SDK to a local HTTP test server. Staging packs 1,024 fixed-size documents and writes the manifest. Reading fetches one object with a known length and checks its digest.

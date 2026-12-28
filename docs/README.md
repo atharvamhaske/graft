@@ -35,6 +35,7 @@ Already have both databases? [Run the Go CLI](migrations.md#run-the-cli) without
 | A batch stopped midway | [Resume from the last committed checkpoint](migrations.md#resume-a-paused-snapshot). Keep the source paused. |
 | The CLI lost its connection during commit | [Check the destination](migrations.md#if-the-connection-drops-during-commit) before retrying. |
 | A pod died after the table appeared | [Check how the operator identifies a committed migration](../operator/README.md#lost-acknowledgement-after-commit). |
+| Both database volumes are gone | [Restore from a completed snapshot](benchmarks.md#restore-after-losing-both-database-volumes) into a fresh PostgreSQL instance. |
 | A dashboard request failed | [Check the HTTP status](dashboard.md#troubleshooting) and refresh the migration list before submitting again. |
 
 ## Measure and scale
