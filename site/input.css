@@ -23,3 +23,40 @@
   }
   :focus-visible { @apply outline-2 outline-offset-4 outline-accent; }
 }
+
+@layer components {
+  .page {
+    --gutter: clamp(1rem, 5vw, 6rem);
+    background: white;
+  }
+  .page > header, .page > footer, .page > main > :is(section[id], .content) {
+    padding-inline: var(--gutter);
+  }
+  .page > header {
+    @apply relative z-10 bg-white;
+    box-shadow: 0 1px 2px #18181b06, 0 4px 14px #18181b03;
+  }
+  .hero {
+    background: linear-gradient(#fafaff, white 70%);
+  }
+  .tabs {
+    @apply rounded-xl bg-zinc-100 p-1;
+    box-shadow: inset 0 1px 3px #18181b12, inset 0 0 0 1px #18181b08, 0 1px white;
+  }
+  .tabs button[aria-pressed=true] {
+    @apply bg-white text-ink;
+    box-shadow: inset 0 1px white, 0 0 0 1px #18181b0c, 0 1px 2px #18181b1a, 0 3px 5px #18181b08;
+  }
+  .page > footer {
+    @apply relative isolate border-t border-zinc-300;
+    background: linear-gradient(175deg, #fafafa, #f3f3fd);
+    box-shadow: inset 0 1px white, inset 0 8px 24px -16px #29265326;
+  }
+  footer::before {
+    content: '';
+    @apply absolute inset-0 -z-10;
+    background: radial-gradient(#4f46e54d 1px, transparent 1px) 0 0 / 6px 6px;
+    mask-image: radial-gradient(ellipse 46% 95% at 0 100%, black, transparent);
+  }
+  footer a:hover { @apply text-accent; }
+}

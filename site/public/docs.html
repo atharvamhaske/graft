@@ -10,8 +10,8 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body class="bg-canvas font-sans text-ink antialiased selection:bg-indigo-100">
-  <div class="mx-auto max-w-[980px] border-x border-dashed border-zinc-300">
-    <header class="flex items-center justify-between border-b border-line px-4 py-4 sm:px-11">
+  <div class="page">
+    <header class="flex items-center justify-between border-b border-line py-4">
       <a href="/" aria-label="Graft home"><img src="/logo.svg" width="97" height="30" alt="Graft"></a>
       <nav aria-label="Main" class="flex items-center gap-4 text-sm font-medium max-[360px]:gap-2 sm:gap-7">
         <a class="hidden text-muted hover:text-accent sm:block" href="/#how">How it works</a>
@@ -21,7 +21,7 @@
       </nav>
     </header>
     <main>
-      <div class="grid gap-8 px-5 py-10 sm:px-11 md:grid-cols-[175px_minmax(0,1fr)] md:py-14">
+      <div class="content grid gap-8 py-10 md:grid-cols-[175px_minmax(0,1fr)] md:py-14">
         <nav aria-label="On this page" class="flex flex-wrap gap-x-5 gap-y-3 self-start text-sm text-muted md:sticky md:top-8 md:grid [&_a:hover]:text-accent">
           <span class="w-full font-semibold text-ink">Documentation</span>
           <a href="#start">Quickstart</a>
@@ -72,18 +72,20 @@ go run ./cmd/dashboard</code></pre>
         </article>
       </div>
     </main>
-    <footer class="overflow-hidden border-t border-line bg-zinc-100 px-5 pt-10 sm:px-11">
-      <div class="grid grid-cols-2 gap-8 text-sm text-muted sm:grid-cols-[1.6fr_1fr_1fr_1fr] [&_a:hover]:text-accent [&_h3]:mb-3 [&_h3]:font-semibold [&_h3]:text-ink [&_li]:mb-2.5">
-        <div class="col-span-2 sm:col-span-1">
-          <a href="/"><img width="89" height="28" src="/logo.svg" alt="Graft"></a>
-          <p class="mt-3 max-w-[210px] leading-relaxed">Verified migrations from FerretDB to PostgreSQL.</p>
+    <footer>
+      <div class="grid grid-cols-2 gap-7 py-12 text-sm text-muted sm:grid-cols-3 lg:grid-cols-[2fr_1fr_1fr_1fr] [&_h3]:mb-4 [&_h3]:font-semibold [&_h3]:text-ink [&_li]:mt-3">
+        <div class="col-span-full lg:col-span-1">
+          <a href="/" aria-label="Graft home" class="inline-flex items-center gap-3 font-pixel text-5xl tracking-tight text-ink"><img width="40" height="40" src="/graft.svg" alt="">Graft<span class="-ml-3 text-accent">.</span></a>
+          <p class="mt-4 max-w-[240px] leading-relaxed">Verified migrations from FerretDB to PostgreSQL.</p>
         </div>
         <div><h3>Product</h3><ul><li><a href="/#how">How it works</a></li><li><a href="/benchmarks">Benchmarks</a></li><li><a href="/#faq">FAQ</a></li></ul></div>
         <div><h3>Docs</h3><ul><li><a href="/docs">Quickstart</a></li><li><a href="/docs#snapshots">S3 snapshots</a></li><li><a href="/docs#kubernetes">Kubernetes</a></li></ul></div>
         <div><h3>Open source</h3><ul><li><a href="https://github.com/atharvamhaske/gofunc">gofunc ↗</a></li><li><a href="https://github.com/FerretDB/FerretDB">FerretDB ↗</a></li><li><a href="https://www.postgresql.org/">PostgreSQL ↗</a></li></ul></div>
       </div>
-      <div aria-hidden="true" class="my-7 select-none text-center font-pixel text-[min(33vw,344px)] leading-[.86] tracking-[-.06em] text-zinc-300">Graft<span class="text-accent">.</span></div>
-      <div class="flex justify-between border-t border-zinc-300 py-5 text-sm text-muted"><a href="https://github.com/atharvamhaske">Atharva Mhaske ↗</a><a href="#">Back to top ↑</a></div>
+      <div class="flex items-center justify-between border-t border-black/10 py-5 text-sm text-muted shadow-[inset_0_1px_white]">
+        <a href="https://github.com/atharvamhaske">Atharva Mhaske ↗</a>
+        <a href="#" class="rounded-lg border border-black/10 bg-white px-3 py-2 font-medium text-ink shadow-lift motion-safe:active:scale-95">Back to top ↑</a>
+      </div>
     </footer>
   </div>
 </body>

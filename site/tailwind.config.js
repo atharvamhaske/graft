@@ -19,7 +19,7 @@ module.exports = {
         press:
           'inset 0 1px 0 #ffffff40, inset 0 -2px 2px #0003, 0 1px 2px #18181b22, 0 3px 6px #18181b14',
         lift: 'inset 0 1px 0 #ffffff88, inset 0 -2px 2px #00000008, 0 1px 2px #18181b10, 0 3px 6px #18181b08',
-        panel: '0 16px 48px -24px #25234d26, 0 3px 7px #18181b05',
+        panel: '0 0 0 5px #ffffff80, 0 0 0 6px #25234d0a, 0 2px 4px #25234d0d, 0 8px 16px -6px #25234d12, 0 28px 48px -24px #25234d30',
       },
       transitionTimingFunction: { snap: 'cubic-bezier(.23,1,.32,1)' },
     },
