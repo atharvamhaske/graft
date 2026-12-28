@@ -145,7 +145,9 @@ func TestSnapshotChunkBoundaries(t *testing.T) {
 	if m.Chunks != 4 {
 		t.Fatalf("wrote %d chunks, want 4", m.Chunks)
 	}
-	next := s.stream(m)
+	chunks, stop := orderedChunks(ctx, 0, m.Chunks, 3, s.chunk)
+	defer stop()
+	next := snapshotFrames(m, chunks)
 	for i, want := range docs {
 		got, err := next(ctx)
 		if err != nil || !bytes.Equal(got, want) {

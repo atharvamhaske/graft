@@ -10,11 +10,12 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 	"go.mongodb.org/mongo-driver/v2/bson"
-	"golang.org/x/sync/errgroup"
 )
 
 func checkedChunk(data []byte) ([]byte, error) {
@@ -42,7 +43,7 @@ func (s snapshot) chunk(ctx context.Context, i int64) ([]byte, error) {
 }
 
 // Re-read every chunk, including those checkpointed by a previous process.
-func (s snapshot) stream(m manifest) func(context.Context) (bson.Raw, error) {
+func snapshotFrames(m manifest, next func(context.Context) ([]byte, error)) func(context.Context) (bson.Raw, error) {
 	digest := sha256.New()
 	var data []byte
 	var i int64
@@ -54,7 +55,7 @@ func (s snapshot) stream(m manifest) func(context.Context) (bson.Raw, error) {
 				}
 				return nil, nil
 			}
-			chunk, err := s.chunk(ctx, i)
+			chunk, err := next(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -67,37 +68,68 @@ func (s snapshot) stream(m manifest) func(context.Context) (bson.Raw, error) {
 	}
 }
 
-// The unbuffered handoff allows one download ahead of the current transaction.
-// A failed download leaves the preceding write free to finish its checkpoint.
-func restoreChunks(ctx context.Context, start, end int64, read func(context.Context, int64) ([]byte, error), write func(int64, []byte) error) error {
-	group, work := errgroup.WithContext(ctx)
-	chunks := make(chan []byte)
-	group.Go(func() error {
-		defer close(chunks)
-		for i := start; i < end; i++ {
-			data, err := read(work, i)
-			if err != nil {
-				return fmt.Errorf("download chunk %d: %w", i, err)
+// Each downloader owns every nth chunk. Unbuffered sends bound read-ahead
+// to one chunk per downloader, even when the first request stalls.
+func orderedChunks(ctx context.Context, start, end int64, downloads int, read func(context.Context, int64) ([]byte, error)) (func(context.Context) ([]byte, error), func()) {
+	type result struct {
+		data []byte
+		err  error
+	}
+	work, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	width := min(int64(downloads), end-start)
+	lanes := make([]chan result, width)
+	for j := range lanes {
+		lane := make(chan result)
+		lanes[j] = lane
+		wg.Go(func() {
+			for i := start + int64(j); work.Err() == nil; i += width {
+				data, err := read(work, i)
+				select {
+				case lane <- result{data, err}:
+				case <-work.Done():
+					return
+				}
+				if err != nil || end-i <= width {
+					return
+				}
 			}
-			select {
-			case chunks <- data:
-			case <-work.Done():
-				return work.Err()
-			}
+		})
+	}
+	i := start
+	next := func(ctx context.Context) ([]byte, error) {
+		if i == end {
+			return nil, nil
 		}
-		return nil
-	})
-	group.Go(func() error {
-		i := start
-		for data := range chunks {
-			if err := write(i, data); err != nil {
-				return fmt.Errorf("restore chunk %d: %w", i, err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-work.Done():
+			return nil, work.Err()
+		case chunk := <-lanes[(i-start)%width]:
+			if chunk.err != nil {
+				return nil, fmt.Errorf("download chunk %d: %w", i, chunk.err)
 			}
 			i++
+			return chunk.data, nil
 		}
-		return ctx.Err()
-	})
-	return group.Wait()
+	}
+	return next, func() { cancel(); wg.Wait() }
+}
+
+func restoreChunks(ctx context.Context, start, end int64, downloads int, read func(context.Context, int64) ([]byte, error), write func(int64, []byte) error) error {
+	next, stop := orderedChunks(ctx, start, end, downloads, read)
+	defer stop()
+	for i := start; i < end; i++ {
+		data, err := next(ctx)
+		if err != nil {
+			return err
+		}
+		if err := write(i, data); err != nil {
+			return fmt.Errorf("restore chunk %d: %w", i, err)
+		}
+	}
+	return ctx.Err()
 }
 
 func (s snapshot) restore(ctx context.Context, name string, specs []string) error {
@@ -111,6 +143,13 @@ func (s snapshot) restore(ctx context.Context, name string, specs []string) erro
 	partitions, err := partitionCount()
 	if err != nil {
 		return err
+	}
+	downloads := 1
+	if value, ok := os.LookupEnv("GRAFT_S3_DOWNLOADS"); ok {
+		downloads, err = strconv.Atoi(value)
+		if err != nil || downloads < 1 || downloads > 8 {
+			return errors.New("GRAFT_S3_DOWNLOADS must be between 1 and 8")
+		}
 	}
 	fields, schema := copySchema(cols, partitions)
 	data, err := s.store.get(ctx, s.prefix+"/manifest.json", 64<<10)
@@ -161,7 +200,7 @@ func (s snapshot) restore(ctx context.Context, name string, specs []string) erro
 			log.Printf("resuming at chunk %d with %d staged rows", start, copied)
 		}
 		plan := copyPlan{table: table, fields: fields, cols: cols}
-		err = restoreChunks(ctx, start, m.Chunks, s.chunk, func(i int64, chunk []byte) error {
+		err = restoreChunks(ctx, start, m.Chunks, downloads, s.chunk, func(i int64, chunk []byte) error {
 			return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 				scan := batchScan{encoder: newRowEncoder(), cursor: sourceCursor{next: func(context.Context) (bson.Raw, error) { return nextFrame(&chunk) }}}
 				n, _, err := scan.copy(ctx, tx, plan)
@@ -198,7 +237,9 @@ func (s snapshot) restore(ctx context.Context, name string, specs []string) erro
 		if err := lockAndCheck(ctx, tx, table, m.Rows, receipt); err != nil {
 			return err
 		}
-		if err := verifyStream(ctx, tx, table, cols, m.Rows, s.stream(m)); err != nil {
+		next, stop := orderedChunks(ctx, 0, m.Chunks, downloads, s.chunk)
+		defer stop()
+		if err := verifyStream(ctx, tx, table, cols, m.Rows, snapshotFrames(m, next)); err != nil {
 			return err
 		}
 		if published {

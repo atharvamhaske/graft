@@ -26,7 +26,7 @@ func TestRestoreReadAhead(t *testing.T) {
 		return []byte{byte(i)}, nil
 	}
 	var committed []int64
-	err := restoreChunks(ctx, 2, 6, read, func(i int64, chunk []byte) error {
+	err := restoreChunks(ctx, 2, 6, 1, read, func(i int64, chunk []byte) error {
 		if i == 2 {
 			for _, want := range []int64{2, 3} {
 				select {
@@ -53,33 +53,33 @@ func TestRestoreReadAhead(t *testing.T) {
 func TestRestoreWriterFailure(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	started := make(chan struct{})
-	stopped := make(chan struct{})
+	started := make(chan struct{}, 3)
+	stopped := make(chan struct{}, 3)
 	failure := errors.New("checkpoint failed")
 	read := func(ctx context.Context, i int64) ([]byte, error) {
 		if i == 0 {
 			return []byte{1}, nil
 		}
-		close(started)
-		defer close(stopped)
+		started <- struct{}{}
 		<-ctx.Done()
+		stopped <- struct{}{}
 		return nil, ctx.Err()
 	}
-	err := restoreChunks(ctx, 0, 3, read, func(int64, []byte) error {
-		select {
-		case <-started:
-			return failure
-		case <-ctx.Done():
-			return ctx.Err()
+	err := restoreChunks(ctx, 0, 9, 3, read, func(int64, []byte) error {
+		for range 3 {
+			select {
+			case <-started:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
 		}
+		return failure
 	})
 	if !errors.Is(err, failure) {
 		t.Fatalf("lost checkpoint error: %v", err)
 	}
-	select {
-	case <-stopped:
-	default:
-		t.Fatal("restore returned before the download stopped")
+	if len(stopped) != 3 {
+		t.Fatalf("only %d downloads stopped", len(stopped))
 	}
 }
 
@@ -92,7 +92,7 @@ func TestRestoreDownloadFailure(t *testing.T) {
 		return []byte{1}, nil
 	}
 	var committed []int64
-	err := restoreChunks(t.Context(), 2, 5, read, func(i int64, _ []byte) error {
+	err := restoreChunks(t.Context(), 2, 5, 3, read, func(i int64, _ []byte) error {
 		committed = append(committed, i)
 		return nil
 	})
@@ -160,6 +160,7 @@ func checkRestoreResume(t *testing.T, count int) {
 		t.Fatal(err)
 	}
 	cols := []string{"qty:bigint"}
+	t.Setenv("GRAFT_S3_DOWNLOADS", "3")
 	if err := s.restore(ctx, name, cols); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected missing chunk, got %v", err)
 	}
@@ -192,6 +193,7 @@ func checkRestoreResume(t *testing.T, count int) {
 		t.Fatalf("changed layout on resume: %v", err)
 	}
 	t.Setenv("GRAFT_PARTITIONS", strconv.Itoa(count))
+	t.Setenv("GRAFT_S3_DOWNLOADS", "1")
 	if err := s.upload(ctx, 1, missing); err != nil {
 		t.Fatal(err)
 	}
@@ -199,6 +201,7 @@ func checkRestoreResume(t *testing.T, count int) {
 		t.Fatal(err)
 	}
 	checkLayout(table)
+	t.Setenv("GRAFT_S3_DOWNLOADS", "8")
 	if err := s.restore(ctx, name, cols); err != nil {
 		t.Fatalf("published retry: %v", err)
 	}
@@ -209,5 +212,62 @@ func checkRestoreResume(t *testing.T, count int) {
 	var ok bool
 	if err := conn.QueryRow(ctx, "SELECT count(*)=3 AND sum(qty)=6 AND NOT EXISTS (SELECT FROM public.graft_checkpoints WHERE target=$1) FROM "+table, name).Scan(&ok); err != nil || !ok {
 		t.Fatalf("invalid resumed copy: %v", err)
+	}
+}
+
+func TestRestoreOutOfOrder(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	ready := make(chan struct{}, 2)
+	read := func(ctx context.Context, i int64) ([]byte, error) {
+		switch i {
+		case 7:
+			for range 2 {
+				select {
+				case <-ready:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+		case 8, 9:
+			ready <- struct{}{}
+		}
+		return []byte{byte(i)}, nil
+	}
+	var committed []int64
+	err := restoreChunks(ctx, 7, 14, 3, read, func(i int64, data []byte) error {
+		if int64(data[0]) != i {
+			return errors.New("wrong chunk")
+		}
+		committed = append(committed, i)
+		return nil
+	})
+	if err != nil || !slices.Equal(committed, []int64{7, 8, 9, 10, 11, 12, 13}) {
+		t.Fatalf("committed %v: %v", committed, err)
+	}
+}
+
+func TestRestoreDownloadLimit(t *testing.T) {
+	for _, v := range []string{"0", "9", "-1", "many", ""} {
+		t.Setenv("GRAFT_S3_DOWNLOADS", v)
+		if err := (snapshot{}).restore(t.Context(), "orders", nil); err == nil || !strings.Contains(err.Error(), "GRAFT_S3_DOWNLOADS") {
+			t.Fatalf("accepted download count %q: %v", v, err)
+		}
+	}
+}
+
+func TestRestoreEmptySnapshot(t *testing.T) {
+	next, stop := orderedChunks(t.Context(), 0, 0, 4, func(context.Context, int64) ([]byte, error) {
+		return nil, errors.New("unexpected download")
+	})
+	defer stop()
+	sum := sha256.Sum256(nil)
+	m := manifest{SHA256: hex.EncodeToString(sum[:])}
+	if doc, err := snapshotFrames(m, next)(t.Context()); err != nil || doc != nil {
+		t.Fatalf("empty snapshot: %v", err)
+	}
+	m.SHA256 = "wrong"
+	if _, err := snapshotFrames(m, next)(t.Context()); err == nil {
+		t.Fatal("accepted invalid ordered digest")
 	}
 }
