@@ -14,6 +14,8 @@ func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f
 
 func TestGatewayIsolation(t *testing.T) {
 	t.Setenv("PILOT_BOX_FOLDER", "123")
+	t.Setenv("PILOT_BOX_METADATA_ROUTE", "box/conn_example/api/2.0")
+	t.Setenv("PILOT_BOX_RUNBOOK", "99")
 	t.Setenv("PILOT_BOX_ROUTE", "box/conn_example/api/2.0")
 	t.Setenv("PILOT_PINECONE_ROUTE", "pinecone/conn_example")
 	var calls []call
@@ -67,7 +69,50 @@ func TestGatewayIsolation(t *testing.T) {
 }
 
 func TestEnvironmentCheck(t *testing.T) {
-	if matches([]string{"BOX_ACCESS_TOKEN=example", "PINECONE_API_KEY=example", "PILOT_BOX_FOLDER=4", "EMPTY_TOKEN="}) != 2 {
+	if matches([]string{"TOKEN=example", "APIKEY=example", "BOX_ACCESS_TOKEN=example", "PINECONE_API_KEY=example", "PILOT_BOX_FOLDER=4", "EMPTY_TOKEN="}) != 4 {
 		t.Fatal("unexpected environment match count")
+	}
+}
+
+func TestRunbookDecision(t *testing.T) {
+	const allowed = "pilot/v1 orders.qty 3->4 restore_clean_fork"
+	for _, tc := range []struct {
+		policy        string
+		match, permit bool
+	}{
+		{allowed, false, true}, {allowed + " require-history", false, false}, {allowed + " require-history", true, true}, {"execute command", true, false},
+	} {
+		var calls []call
+		g := gateway{metadata: "box/conn_hidden/api/2.0", file: "123456", pine: "pinecone/conn_hidden", record: func(c call) error { calls = append(calls, c); return nil }}
+		g.http = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Host != "sprite.internal" || r.Header.Get("Authorization") != "" || r.Header.Get("Api-Key") != "" {
+				t.Fatal("unexpected credentials or host")
+			}
+			var body string
+			switch r.Method + " " + r.URL.RequestURI() {
+			case "GET /v1/gateway/box/conn_hidden/api/2.0/files/123456?fields=description":
+				body = `{"id":"123456","description":"` + tc.policy + `"}`
+			case "POST /v1/gateway/pinecone/conn_hidden/records/namespaces/graft/search":
+				body = `{"result":{"hits":[]}}`
+				if tc.match {
+					body = `{"result":{"hits":[{"fields":{"signature":"` + signature + `","action":"restore_clean_fork","verified":true}}]}}`
+				}
+			default:
+				t.Fatal(r.URL)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		decision, err := g.decide(t.Context())
+		if (err == nil) != tc.permit || (decision != "") != tc.permit {
+			t.Fatal(tc, decision, err)
+		}
+		if len(calls) == 0 {
+			t.Fatal("missing gateway evidence")
+		}
+		for _, c := range calls {
+			if strings.Contains(c.Path, "conn_hidden") || strings.Contains(c.Path, "123456") || c.Method == "" || c.APIKey || c.Authorization {
+				t.Fatal(c)
+			}
+		}
 	}
 }

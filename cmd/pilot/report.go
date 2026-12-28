@@ -32,8 +32,9 @@ func matches(env []string) int {
 		if value == "" {
 			continue
 		}
-		for _, suffix := range []string{"_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_CREDENTIALS", "_ACCESS_TOKEN", "_AUTHORIZATION"} {
-			if strings.HasSuffix(strings.ToUpper(key), suffix) {
+		key = strings.ToUpper(key)
+		for _, suffix := range []string{"KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIALS", "AUTHORIZATION", "APIKEY", "ACCESSKEY", "ACCESSTOKEN"} {
+			if key == suffix || strings.HasSuffix(key, "_"+suffix) {
 				count++
 				break
 			}
@@ -100,15 +101,14 @@ func (r *report) rehearse(ctx context.Context, run trial.Run) (err error) {
 			return err
 		}
 		if e.Phase == "fault" {
-			r.Decision = "built-in fixture rule"
-			if g != nil && g.pine != "" {
-				found, err := g.recall(ctx)
+			if g == nil {
+				r.Decision = "built-in fixture rule"
+			} else {
+				decision, err := g.decide(ctx)
 				if err != nil {
 					return err
 				}
-				if found {
-					r.Decision = "verified Pinecone match"
-				}
+				r.Decision = decision
 			}
 			return r.save()
 		}
@@ -122,12 +122,10 @@ func (r *report) rehearse(ctx context.Context, run trial.Run) (err error) {
 	if err != nil {
 		return err
 	}
-	if g != nil && g.pine != "" {
+	if g != nil {
 		if err = g.remember(ctx, r.ID); err != nil {
 			return err
 		}
-	}
-	if g != nil {
 		r.FileID, err = g.archive(ctx, r.ID, data)
 		if err != nil {
 			return fmt.Errorf("archive: %w", err)

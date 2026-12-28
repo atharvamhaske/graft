@@ -36,6 +36,12 @@ details button{margin-bottom:14px}
 #tools{margin-bottom:28px;gap:10px}#tools a{font-size:14px}
 #env{display:block;margin:10px 0}
 @media(max-width:500px){#history{width:100%}nav{gap:5px}strong{font-size:18px}#pause{font-size:13px;padding:7px 9px}}
+.views{display:flex;gap:16px;border-bottom:1px solid #e1e3eb;margin-top:24px}
+.views button{border:0;box-shadow:none;border-radius:0;background:transparent;color:#596171;padding:10px 3px;border-bottom:2px solid transparent}
+.views button[aria-pressed=true]{color:#5045cc;border-color:currentColor}
+main:has(#proof[aria-pressed=true]) .grid article{display:none}
+main:has(#proof[aria-pressed=true]) .grid{display:block}
+main:has(#proof[aria-pressed=true]) .grid .row code{color:#303340}
 </style></head>
 <body><header><nav><strong><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path fill="#5549ed" d="M1 7 14 0 27 7 14 14ZM1 11 14 18 27 11V15L14 22 1 15ZM1 18 14 25 27 18V21L14 28 1 21Z"/></svg>Graft Pilot</strong><button id="pause" aria-pressed="false">Pause updates</button></nav></header>
 <div id="notice" role="status"></div>
@@ -50,6 +56,7 @@ details button{margin-bottom:14px}
 <div class="line"><small>{{.Backend}} · {{.ID}}</small><time>{{.Started.Format "02 Jan 2006 · 15:04:05 UTC"}}</time></div>
 <div class="line"><h1>Migration rehearsal</h1><span class="status {{.State}}">{{.State}}</span></div>
 <p>FerretDB / orders → PostgreSQL / pilot_orders</p>
+<div class="views" role="group" aria-label="Rehearsal view"><button id="overview" aria-pressed="true">Overview</button><button id="proof" aria-pressed="false">Zero-key proof</button></div>
 <div class="grid"><article><h2>Recovery timeline</h2>
 {{range .Events}}
 <details id="phase-{{.Phase}}" {{if or .Diagnosis .Digest}}open{{end}}>
@@ -66,12 +73,12 @@ details button{margin-bottom:14px}
 <p><a href="/api/audit?run={{.ID}}" download="graft-{{.ID}}.zip">Download ZIP ↓</a> · Ed25519 signature and row hashes</p>
 <small>ZIP SHA-256</small><code>{{.BundleSHA}}</code></details>{{end}}
 </article>
-<aside><h2>Zero-key checks</h2>
-<div class="count">{{.Matches}}</div><p>Credential-like variable names in the agent environment at startup. Values are never displayed.</p>
+<aside><h2>Zero-key proof</h2>
+<div class="count">{{.Matches}}</div><p>Credential-like variable names in the agent environment at startup. Values are never displayed. This check covers variable names only.</p>
 <button id="check">Check dashboard now</button><small role="status" id="env"></small>
-<h2 style="margin-top:30px">Sprite gateway</h2>
-{{range .Calls}}<div class="row"><b>{{.Provider}}</b><time>{{if .Status}}HTTP {{.Status}}{{else}}No response{{end}}</time><code>POST {{.Path}}</code><small>Authorization header {{if .Authorization}}present{{else}}absent{{end}} · {{.Millis}} ms</small></div>{{else}}<p>No connector calls recorded for this run.</p>{{end}}
-{{if .FileID}}<a href="https://app.box.com/file/{{.FileID}}">Open Box audit ↗</a>{{end}}
+<details id="gateway" open><summary id="toggle-gateway">Sprite gateway ({{len .Calls}})</summary>
+{{range .Calls}}<div class="row"><b>{{.Provider}}</b><time>{{if .Status}}HTTP {{.Status}}{{else}}No response{{end}}</time><code>{{.Method}} {{.Path}}</code><small>Authorization {{if .Authorization}}present{{else}}absent{{end}} · Api-Key {{if .APIKey}}present{{else}}absent{{end}} · {{.Millis}} ms</small></div>{{else}}<p>No connector calls recorded for this run.</p>{{end}}
+</details>{{if .FileID}}<a href="https://app.box.com/file/{{.FileID}}">Open Box audit ↗</a>{{end}}
 </aside></div>
 {{else}}<h1>Waiting for a rehearsal</h1><p>Run Pilot from this working directory to see evidence here.</p>{{end}}
 </main></body></html>

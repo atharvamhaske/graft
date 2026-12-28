@@ -1,3 +1,10 @@
+function syncView() {
+  const proof = location.hash === '#evidence'
+  document.querySelector('#proof')?.setAttribute('aria-pressed', String(proof))
+  document.querySelector('#overview')?.setAttribute('aria-pressed', String(!proof))
+}
+window.addEventListener('hashchange', syncView)
+syncView()
 const find = selector => document.querySelector(selector)
 const notice = message => { find('#notice').textContent = message }
 let fetching = false
@@ -18,6 +25,7 @@ async function refresh() {
     }
     const focus = document.activeElement.id
     current.replaceWith(next)
+    syncView()
     if (focus) document.getElementById(focus)?.focus({preventScroll:true})
     notice('')
   } catch {
@@ -34,6 +42,11 @@ document.addEventListener('click', async e => {
   if (!button) return
   try {
     switch (button.id) {
+      case 'overview':
+      case 'proof':
+        history.replaceState(null, '', location.pathname + location.search + (button.id === 'proof' ? '#evidence' : ''))
+        syncView()
+        break
       case 'run': {
         button.disabled = true
         const result = await fetch('/api/local', {method:'POST', headers:{'X-Pilot-Action':'local'}})

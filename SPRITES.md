@@ -22,18 +22,24 @@ Confirm 1,000 fixture rows and a clean exit. Each phase stops FerretDB and Postg
 
 ## Set up the agent
 
-Create the agent with `fly sprites create -o "$ORG" pilot-agent --skip-console`. Give only this Sprite access to the [connector gateway](https://docs.fly.io/sprites/sprites-2/connectors/). Authorize Box using the Fly dashboard and scope uploads to a dedicated audit folder. If using Pinecone, configure an integrated embedding index with input field `text` and namespace `graft`. Set credentials in the Fly dashboard only.
+Create the agent with `fly sprites create -o "$ORG" pilot-agent --skip-console`. Give only this Sprite access to the [connector gateway](https://docs.fly.io/sprites/sprites-2/connectors/). Authorize Box using the Fly dashboard and allow reads of one runbook file and uploads to a dedicated audit folder. For Pinecone, configure an integrated embedding index with input field `text` and namespace `graft`. Set credentials in the Fly dashboard only.
 
-Run `sprite-env connectors find box` and `sprite-env connectors find pinecone` in the agent. Confirm the granted routes against each provider's API usage example. The agent accepts these nonsecret settings:
+Run `sprite-env connectors find box` and `sprite-env connectors find pinecone` in the agent. Confirm the granted routes against each provider's API usage example. Configure the following nonsecret settings.
 
 | Setting | Value |
 |---|---|
 | PILOT_BOX_ROUTE | Gateway path after /v1/gateway/ and before /files/content. It must start with box/ and the connection ID and reach the Box upload host. |
+| PILOT_BOX_METADATA_ROUTE | Box gateway path before /files, routed to the metadata host |
+| PILOT_BOX_RUNBOOK | Numeric file ID of the Box runbook |
 | PILOT_BOX_FOLDER | Numeric ID of the private audit folder |
-| PILOT_PINECONE_ROUTE | Optional gateway path starting with pinecone/ and the connection ID, routed to the index host before /records/namespaces/graft |
+| PILOT_PINECONE_ROUTE | Gateway path starting with pinecone/ and the connection ID, routed to the index host before /records/namespaces/graft |
 | PILOT_CONTROLLER | Controller app hostname ending in .internal |
 
-Never configure a provider authorization header, paste tokens into the shell, or bypass a denied route. If a gateway cannot route the upload or index host, stop and check the connection settings. Box receives one JSON report containing the failure, checkpoint IDs and verified digest. Pinecone stores only a fixed failure description and an allowlisted recovery after success. A cold search uses the built-in rule. Repeat after indexing to demonstrate recall.
+Never configure a provider authorization header, paste tokens into the shell, or bypass a denied route. If a gateway cannot route the upload or index host, stop and check the connection settings. Pilot reads the Box file description through the metadata route. Set the description to exactly `pilot/v1 orders.qty 3->4 restore_clean_fork` for a first run. This authorizes one clean retry only after the measured order 42 mismatch. Pilot restores the disposable fork and reruns the copy with the corrupting trigger omitted. A different description blocks recovery.
+
+After the first successful run, wait for Pinecone to index the verified action. Set the description to `pilot/v1 orders.qty 3->4 restore_clean_fork require-history` to require a matching, verified record. Search results cannot supply code or change the destination. A gateway failure stops the run. Only the synthetic failure signature, action, verification flag and random run ID go to Pinecone.
+
+Box receives a signed ZIP after verification. Its internal report captures evidence before archiving. The dashboard report additionally includes the ZIP digest and subsequent gateway receipts. The public view redacts connection and runbook IDs.
 
 Upload the agent and register the read-only view. Use a writable directory owned by the Sprite user for both commands.
 
@@ -59,7 +65,7 @@ Check `fly sprites list -o "$ORG"` after the run. A controller crash or interrup
 2. Show the fork ID, original checkpoint and failed publication for order 42.
 3. Show the recovery decision and successful restore against the fork's own checkpoint.
 4. Confirm all 1,000 rows, the ordered BSON digest and a published destination.
-5. Show actual gateway responses and open the returned Box file. Confirm its digest matches the dashboard.
+5. Show actual gateway responses and open the returned Box file. Compare its ZIP SHA-256 to the dashboard and verify the signature using the README.
 6. Show the agent's startup check and /api/env-check. They count variable names only. Independently inspect the deployed file inventory and connector grants. Never display secret values.
 
 Record actual elapsed time. If the run exceeds a minute, label edits or time compression. A public post tagging @flydotio and the submission form should use the verified demo only.

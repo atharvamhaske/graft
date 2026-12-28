@@ -37,3 +37,16 @@ PILOT_LOCAL_RUNS=1 bin/pilot serve
 Open [127.0.0.1:8080](http://127.0.0.1:8080) and choose `Run local rehearsal`. Only one dashboard job can run at a time. Public mode disables the launch endpoint even when local runs are enabled. The dashboard cannot start or restore Sprites.
 
 [Sprite deployment and demo](SPRITES.md) covers the private controller, connector grants and what still needs a live test.
+
+## Verify an audit
+
+Download the ZIP from a verified run. Compare its SHA-256 with the value you recorded separately from the dashboard. Extract it into an empty directory and run these commands there with OpenSSL 3.
+
+```sh
+openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in SHA256SUMS -sigfile signature.bin
+shasum -a 256 -c SHA256SUMS
+```
+
+Each run uses a fresh Ed25519 signing key in memory. The signature protects the manifest. Anyone can replace a whole self-signed ZIP, so retain the separate ZIP digest. The signature alone cannot identify the operator.
+
+The archive includes the report, observed quantity difference, ordered row hashes, an SVG timeline and a SQL quarantine preview that ends in `ROLLBACK`. Pilot uses checkpoint recovery. It never executes the preview SQL.
