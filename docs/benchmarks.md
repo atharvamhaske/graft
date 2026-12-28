@@ -164,3 +164,16 @@ from partitioned_orders a full join recovered_orders b using (id);
 ```
 
 In one local trial, we interrupted a worker after observing 46,000 committed rows and the coordinator after all 24 ranges finished. The table stayed hidden until verification. Kubernetes recorded one failed attempt for each Job. The coordinator Job finished in 73 seconds including retry time. All 1,000,000 rows matched, with 56 MB of raw BSON. This tests pod replacement on one node. It does not cover losing the node or its storage.
+
+## S3 chunk memory
+
+Run `go test -run '^$' -bench '^BenchmarkSnapshotChunk$' -benchmem -count=3`. The benchmark sends one 8 MiB chunk through the AWS SDK to a local HTTP test server. Staging packs 1,024 fixed-size documents and writes the manifest. Reading fetches one object with a known length and checks its digest.
+
+| Operation | Allocated MB before | Allocated MB after | Time before | Time after |
+|---|---:|---:|---:|---:|
+| Stage | 45.172 | 8.625 | 13.48 ms | 10.95 ms |
+| Read | 17.121 | 8.442 | 7.11 ms | 6.65 ms |
+
+These are Apple M5 medians from three runs at `94af222` and `93c35ed`. Allocated MB counts all Go allocations per operation, including the test server. Peak memory, network speed and database work require separate measurements.
+
+For a real round trip, set the FerretDB and destination test URLs above. Set `GRAFT_TEST_S3_URI` to a disposable S3 prefix with read and write access. Run `go test -count=1 -v -run '^TestSnapshot(RoundTrip|ChunkBoundaries)$'`. The tests leave objects under unique prefixes. Use a bucket lifecycle rule to expire them.
