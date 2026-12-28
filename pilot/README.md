@@ -16,8 +16,9 @@ Pilot is the Fly.io Hack-mas entry. The [Graft migration engine](https://github.
 | [Recovery](https://graft-db.pages.dev/pilot#run) | Fly restored the fork in 4.061 s. The retry matched all 1,000 rows. |
 | [Signed ZIP](https://graft-db.pages.dev/evidence/87f475ebd41a.zip) | Includes the quantity difference, row hashes, report, timeline and SQL preview. |
 | [Separate Pinecone search](evidence/pinecone-check.json) | A temporary Sprite received HTTP 200 in 484 ms through the gateway. |
+| [Fly private network (WireGuard)](evidence/private-controller.json) | The agent reached the private controller and checkpointed the template. The fork spending limit stopped this run. |
 
-The workstation drove the Fly CLI and signed the migration report. The databases ran on Sprites. The combined WireGuard controller, Pinecone lookup during a fault and write-back after verification still need a live rehearsal.
+The workstation drove the successful migration through the Fly CLI and signed its report. The Pinecone search and private network check ran separately. The private controller created a fork but its restricted token could not set the spending limit. It deleted the fork before copying. Pinecone lookup during a fault and write-back after verification still need a combined live run.
 
 ## How it works
 
@@ -108,7 +109,7 @@ Witness checks the ZIP digest, Ed25519 signature, five manifest entries and all 
 
 ### GitHub and GitLab
 
-On a separate Sprite with read-only repository access, Witness can read a report from `site/public/evidence/<run-id>.json` at a pinned commit. Supply the ZIP locally. The GitLab example requires a mirror containing that commit. Both provider paths have local HTTP tests only.
+On a separate Sprite with read-only repository access, Witness can read a report from `site/public/evidence/<run-id>.json` at a pinned commit. Supply the ZIP locally. The GitLab example requires a mirror containing that commit. Witness verified the published ZIP against the report fetched directly from GitHub at the commit below. Both Sprite gateway paths have local HTTP tests only.
 
 ```sh
 rev=c26c786140f0d05a007a40d7aeaaa2b19d313f72
