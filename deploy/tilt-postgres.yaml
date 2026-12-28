@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: DB_NAME
+spec:
+  selector: {app: DB_NAME}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: DB_NAME
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: DB_NAME}
+  template:
+    metadata:
+      labels: {app: DB_NAME}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: graft-connections, key: POSTGRES_PASSWORD}
+          readinessProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, postgres]
+            periodSeconds: 2
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+      volumes:
+        - name: data
+          emptyDir: {}

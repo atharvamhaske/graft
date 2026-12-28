@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ferretdb
+spec:
+  selector: {app: ferretdb}
+  ports: [{port: 27017}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ferretdb
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: ferretdb}
+  template:
+    metadata:
+      labels: {app: ferretdb}
+    spec:
+      containers:
+        - name: ferretdb
+          image: ghcr.io/ferretdb/ferretdb:1.24.0
+          env:
+            - {name: FERRETDB_POSTGRESQL_URL, value: "postgres://graft-backend:5432/postgres"}
+            - {name: FERRETDB_TELEMETRY, value: disable}
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 2
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed-orders
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: graft-seed:local
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: FERRETDB_URI
+              valueFrom:
+                secretKeyRef: {name: graft-connections, key: FERRETDB_URI}

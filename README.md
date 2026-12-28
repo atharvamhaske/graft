@@ -6,6 +6,24 @@
 
 Copy one FerretDB collection into a new PostgreSQL table. The default mode requires paused writes.
 
+## Quick start with Tilt
+
+Install Go, Docker with Buildx, kind, kubectl, OpenSSL and Tilt. From this directory, use a dedicated local cluster.
+
+```sh
+export KUBECONFIG="$(mktemp -d)/config"
+kind create cluster --name graft-dev --kubeconfig "$KUBECONFIG"
+tilt up
+```
+
+For an existing `graft-dev` cluster, use `kind export kubeconfig --name graft-dev --kubeconfig "$KUBECONFIG"` in place of the create command. Keep the same kubeconfig for subsequent commands.
+
+Tilt builds the Go importer, operator and seeder, generates a local Secret, installs the CRD and starts FerretDB 1.24 with separate PostgreSQL 16 source and target databases. Local ports are 27018 for FerretDB and 5433 for PostgreSQL. In Tilt, trigger `migrate-orders` or run `tilt trigger migrate-orders` in a second terminal. Expect four rows from `orders_managed`. Triggering again displays the same completed migration. For distributed jobs see the [operator guide](operator/README.md).
+
+Stop Tilt with Ctrl+C. Run `tilt down` to remove the stack, including the cluster-wide CRD and all GraftMigration resources. Database storage is disposable and lost on pod replacement. Use this cluster only for the lab.
+
+## Run the CLI
+
 Set `FERRETDB_URI` and `DATABASE_URL` in the environment. Pause writes before starting and keep them paused through verification. Graft cannot enforce this. The verification scan cannot protect against writes that arrive after it reads a document.
 
 ```sh
