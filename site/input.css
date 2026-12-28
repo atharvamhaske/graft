@@ -26,21 +26,13 @@
 
 @layer components {
   .page {
-    --gutter: clamp(1rem, 5vw, 6rem);
-    background: white;
+    margin-inline: max(1rem, 5vw);
   }
   @screen lg {
-    .landing {
-      --gutter: max(8vw, 50vw - 37.5rem);
-    }
-    .landing .wordmark { font-size: min(34vw, 30rem); }
-  }
-  .page > header, .page > footer, .page > main > :is(section[id], .content) {
-    padding-inline: var(--gutter);
+    .page { margin-inline: max(8vw, 50vw - 37.5rem); }
   }
   .page > header {
     @apply relative z-10 bg-white;
-    box-shadow: 0 1px 2px #18181b06, 0 4px 14px #18181b03;
   }
   .hero {
     background: linear-gradient(#fafaff, white 70%);
@@ -191,7 +183,7 @@
 @layer components {
   .wordmark {
     @apply select-none text-center font-semibold;
-    font-size: min(34vw, 38rem);
+    font-size: min(34vw, 30rem);
     letter-spacing: -.04em;
     padding-right: .04em;
     line-height: .88;

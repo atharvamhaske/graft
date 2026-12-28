@@ -24,10 +24,10 @@
   <meta name="twitter:image:alt" content="Graft dashboard showing verified FerretDB to PostgreSQL migrations.">
   <link rel="icon" href="/graft.svg">
   <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=landing-width">
+  <link rel="stylesheet" href="/styles.css?v=frame">
 </head>
-<body class="bg-canvas font-sans text-ink antialiased selection:bg-indigo-100">
-  <div class="page landing">
+<body class="bg-white font-sans text-ink antialiased selection:bg-indigo-100">
+  <div class="page">
     <header class="flex items-center justify-between border-b border-line py-4">
       <a href="/" aria-label="Graft home"><img src="/logo.svg" width="97" height="30" alt="Graft"></a>
       <nav aria-label="Main" class="flex items-center gap-4 text-sm font-medium max-[480px]:gap-2 md:gap-6">
@@ -46,7 +46,7 @@
     </header>
     <main>
       <section class="hero relative isolate pb-16 text-center">
-        <div class="relative px-4 pb-16 pt-10 sm:pb-24 sm:pt-20">
+        <div class="relative pb-16 pt-10 sm:pb-24 sm:pt-20">
           <canvas id="field" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 h-full w-full text-accent"></canvas>
           <h1 class="migration-title font-semibold">From FerretDB <br class="sm:hidden">to Postgres <br class="hidden sm:block"><span class="sm:text-accent">with</span> <br class="sm:hidden"><span class="text-accent">every row verified</span></h1>
           <p class="mx-auto mt-5 max-w-[600px] text-balance text-base leading-relaxed text-muted sm:text-lg">Run ETL on a paused collection and keep the original BSON, or turn oplog JSON into SQL you can inspect and replay.</p>
@@ -59,7 +59,7 @@
             </a>
           </div>
         </div>
-        <a href="/dashboard.png" aria-label="View the Graft dashboard screenshot at full resolution" class="relative mx-[var(--gutter)] -mt-8 block overflow-hidden rounded-xl border border-black/10 bg-white shadow-panel sm:rounded-2xl">
+        <a href="/dashboard.png" aria-label="View the Graft dashboard screenshot at full resolution" class="relative -mt-8 block overflow-hidden rounded-xl border border-black/10 bg-white shadow-panel sm:rounded-2xl">
           <img src="/dashboard.png" width="3840" height="2160" fetchpriority="high" alt="Graft migration overview with run history, transfer paths and recent migrations on a local Kubernetes cluster">
         </a>
       </section>
@@ -217,7 +217,7 @@
       </section>
     </main>
     <footer>
-      <a href="#" aria-label="Back to top" class="group absolute right-[var(--gutter)] top-10 grid size-10 place-items-center rounded-full border border-black/10 bg-white shadow-lift motion-safe:active:scale-95">
+      <a href="#" aria-label="Back to top" class="group absolute right-0 top-10 grid size-10 place-items-center rounded-full border border-black/10 bg-white shadow-lift motion-safe:active:scale-95">
         <svg class="motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17V3m-6 6 6-6 6 6"/></svg>
       </a>
       <div class="grid grid-cols-2 gap-7 pb-6 pt-12 text-sm text-muted sm:grid-cols-3 lg:grid-cols-[2fr_1fr_1fr_1fr] lg:pr-16 [&_h3]:mb-4 [&_h3]:font-semibold [&_h3]:text-ink [&_li]:mt-3">

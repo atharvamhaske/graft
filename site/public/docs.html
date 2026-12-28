@@ -24,9 +24,9 @@
   <meta name="twitter:image:alt" content="Graft quickstart with a command to map order fields to SQL columns.">
   <link rel="icon" href="/graft.svg">
   <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=frame">
 </head>
-<body class="bg-canvas font-sans text-ink antialiased selection:bg-indigo-100">
+<body class="bg-white font-sans text-ink antialiased selection:bg-indigo-100">
   <div class="page">
     <header class="flex items-center justify-between border-b border-line py-4">
       <a href="/" aria-label="Graft home"><img src="/logo.svg" width="97" height="30" alt="Graft"></a>
@@ -45,7 +45,7 @@
       </nav>
     </header>
     <main>
-      <div class="content guides">
+      <div class="guides">
         <nav aria-label="Documentation">
           <h2>Getting started</h2>
           <a href="#start">Quickstart</a>
@@ -115,7 +115,7 @@ go run ./cmd/dashboard</code></pre>
       </div>
     </main>
     <footer>
-      <a href="#" aria-label="Back to top" class="group absolute right-[5vw] top-10 grid size-10 place-items-center rounded-full border border-black/10 bg-white shadow-lift motion-safe:active:scale-95">
+      <a href="#" aria-label="Back to top" class="group absolute right-0 top-10 grid size-10 place-items-center rounded-full border border-black/10 bg-white shadow-lift motion-safe:active:scale-95">
         <svg class="motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17V3m-6 6 6-6 6 6"/></svg>
       </a>
       <div class="grid grid-cols-2 gap-7 pb-6 pt-12 text-sm text-muted sm:grid-cols-3 lg:grid-cols-[2fr_1fr_1fr_1fr] lg:pr-16 [&_h3]:mb-4 [&_h3]:font-semibold [&_h3]:text-ink [&_li]:mt-3">
