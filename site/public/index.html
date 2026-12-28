@@ -20,15 +20,21 @@
       </nav>
     </header>
     <main>
-      <section class="px-5 pb-12 pt-14 text-center sm:px-11 sm:pb-16 sm:pt-20">
-        <p class="mb-5 font-mono text-xs text-muted"><span class="text-accent">~/</span> Go CLI &amp; Kubernetes operator</p>
-        <h1 class="text-[clamp(34px,6.4vw,64px)] font-semibold leading-[1.08] tracking-[-0.055em]">FerretDB to PostgreSQL.<br>Verified <span class="bg-gradient-to-t from-indigo-100 to-indigo-100 bg-[length:100%_36%] bg-[position:0_86%] bg-no-repeat">row by row.</span></h1>
-        <p class="mx-auto mt-5 max-w-[520px] text-base leading-relaxed text-muted sm:text-lg">Graft turns a collection into a new SQL table. Keep the original BSON and choose which fields become columns.</p>
+      <section class="relative isolate px-5 pb-12 text-center sm:px-11 sm:pb-16">
+        <div class="relative -mx-5 px-5 pb-14 pt-20 sm:-mx-11 sm:px-11 sm:pb-20 sm:pt-24">
+          <canvas id="field" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 h-full w-full text-accent"></canvas>
+          <p class="mb-5 inline-flex items-center gap-2 font-mono text-[12px] tracking-tight text-muted">
+            <svg width="16" height="16" class="text-accent" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m2 4 4 4-4 4m6 0h6"/></svg>
+            Go CLI &amp; Kubernetes operator
+          </p>
+          <h1 class="text-[clamp(28px,8.2vw,58px)] font-semibold leading-[1.1] tracking-[-0.05em]">FerretDB to PostgreSQL.<br>Verified <span class="text-accent">row by row.</span></h1>
+          <p class="mx-auto mt-5 max-w-[470px] text-balance text-base leading-relaxed text-muted sm:text-[17px]">Move a collection into a new SQL table. Keep the original BSON and map the fields you need to query.</p>
         <div class="mt-7 flex flex-wrap justify-center gap-3 text-sm font-medium">
           <a href="#cli" class="group inline-flex h-11 items-center gap-2 rounded-xl border border-black bg-ink px-4 text-white shadow-press transition-[transform,background-color] duration-150 ease-snap hover:bg-black motion-safe:active:scale-[.97]">Try a command <span class="motion-safe:transition-transform motion-safe:group-hover:translate-y-0.5" aria-hidden="true">↓</span></a>
           <a href="#how" class="inline-flex h-11 items-center rounded-xl border border-zinc-300 bg-white px-4 shadow-sm transition-transform duration-150 ease-snap hover:bg-zinc-50 motion-safe:active:scale-[.97]">How it works</a>
         </div>
-        <figure class="relative mt-12 grid rounded-2xl border border-line bg-white text-left shadow-panel sm:grid-cols-2">
+        </div>
+        <figure class="relative -mt-3 grid rounded-2xl border border-line bg-white text-left shadow-panel sm:grid-cols-2">
           <div class="min-w-0 border-b border-line sm:border-b-0 sm:border-r">
             <figcaption class="flex items-center justify-between border-b border-line px-5 py-4 text-sm font-medium sm:px-7"><span>FerretDB</span><code class="text-xs text-muted">shop.orders</code></figcaption>
             <pre class="px-5 py-6 text-[13px] leading-7 sm:px-7 sm:text-sm sm:leading-7">{
@@ -80,6 +86,7 @@
       <img width="78" height="24" src="/logo.svg" alt="Graft"><a href="#" class="hover:text-accent">Back to top ↑</a>
     </footer>
   </div>
+  <script src="/field.js"></script>
   <script src="/examples.js"></script>
 </body>
 </html>
