@@ -172,9 +172,13 @@ async function inspectRows() {
 }
 download(runPath + '.json')
   .then((r) => r.json())
-  .then((r) => timingChart(r.events))
+  .then((r) => {
+    timingChart(r.events)
+    practice(r.events.find((e) => e.phase === 'fault'))
+  })
   .catch(() => {
     byId('timing-note').textContent = 'Run timings unavailable.'
+    byId('challenge').textContent = 'Recorded evidence unavailable.'
   })
 inspectRows().catch(() => {
   byId('row-status').textContent =
@@ -297,3 +301,97 @@ alter.addEventListener('click', async () => {
     verify.disabled = false
   }
 })
+
+const terminal = byId('local').querySelector('code')
+const commands = Array.from(terminal.children, (line) => line.textContent)
+const setup = document.querySelectorAll('[data-local]')
+function selectCommand(n) {
+  setup.forEach((button, i) =>
+    button.setAttribute('aria-pressed', String(i === n)),
+  )
+  byId('show-all').hidden = n === -1
+  byId('command-title').textContent =
+    n === -1 ? 'Full setup' : 'Step ' + (n + 1) + ' of 3'
+  terminal.textContent = n === -1 ? commands.join('\n') : commands[n]
+  terminal.parentElement.scrollLeft = 0
+  terminal.dispatchEvent(new Event('change'))
+}
+setup.forEach((button, i) =>
+  button.addEventListener('click', () => selectCommand(i)),
+)
+byId('show-all').addEventListener('click', () => selectCommand(-1))
+
+function practice(fault) {
+  const cases = document.querySelectorAll('[data-case]')
+  const feedback = byId('feedback')
+  let selection = 0
+  async function choose(name) {
+    const instance = ++selection
+    cases.forEach((b) =>
+      b.setAttribute('aria-pressed', String(b.dataset.case === name)),
+    )
+    const prompt = byId('challenge')
+    const answers = byId('answers')
+    answers.replaceChildren()
+    feedback.textContent = byId('question').textContent = ''
+    function option(label, message, correct) {
+      const button = document.createElement('button')
+      button.className = 'action bg-white shadow-lift hover:bg-zinc-50'
+      button.textContent = label
+      button.onclick = () => {
+        feedback.classList.toggle('text-emerald-700', correct)
+        feedback.classList.toggle('text-rose-700', !correct)
+        feedback.textContent = (correct ? 'Correct. ' : 'Try again. ') + message
+      }
+      answers.append(button)
+    }
+    if (name === 'row') {
+      const { order, source_qty, staged_qty } = fault.diff
+      prompt.textContent = `Order #${order} · Source qty ${source_qty} → Staged qty ${staged_qty}`
+      byId('question').textContent =
+        'The row count matches. What should Pilot do?'
+      option(
+        'Publish the table',
+        'A matching count can hide a changed quantity.',
+        false,
+      )
+      option(
+        'Restore and retry',
+        'Pilot blocked publication, restored the fork and retried without the faulty trigger.',
+        true,
+      )
+      return
+    }
+    prompt.textContent = 'Checking a copy of the audit…'
+    try {
+      const bytes = new Uint8Array(
+        await (await download(byId('zip').href)).arrayBuffer(),
+      )
+      if ((await sha256(bytes)) !== zipSHA) throw Error()
+      bytes[0] ^= 1
+      const changed = await sha256(bytes)
+      if (instance !== selection || changed === zipSHA) return
+      prompt.textContent = `SHA-256 · Original ${zipSHA.slice(0, 8)}… → Test copy ${changed.slice(0, 8)}…`
+      byId('question').textContent =
+        'One byte changed in memory. Can you trust this copy?'
+      option(
+        'Discard and recheck',
+        'Download a fresh copy. Check its checksum and signature before using it.',
+        true,
+      )
+      option(
+        'Trust the file name',
+        'File names can stay the same when the contents change.',
+        false,
+      )
+    } catch {
+      if (instance === selection)
+        prompt.textContent =
+          'Could not verify the original ZIP. Reselect this exercise to retry.'
+    }
+  }
+  cases.forEach(
+    (button) => (button.onclick = () => choose(button.dataset.case)),
+  )
+  choose('row')
+}

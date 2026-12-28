@@ -189,16 +189,43 @@
               <a class="hover:underline" href="https://github.com/atharvamhaske/graft/tree/main/pilot#verify-an-audit">Verify signature ↗</a>
             </div>
           </article>
-          <article id="local" class="min-w-0 scroll-mt-5 rounded-2xl border border-line bg-canvas p-5 shadow-sm sm:p-7 md:col-span-3">
-            <h3 class="text-xl font-semibold tracking-tight">Run it locally</h3>
-            <p class="mt-2 text-sm leading-relaxed text-muted">Use Go, Make and Docker to rehearse with disposable volumes.</p>
-            <pre data-label="Terminal"><code>git clone https://github.com/atharvamhaske/graft.git
-cd graft
-docker pull postgres:16
-docker pull ghcr.io/ferretdb/ferretdb:1.24.0
-make -C pilot local
-cd pilot &amp;&amp; bin/pilot serve</code></pre>
-            <a class="text-sm font-medium text-accent hover:underline" href="https://github.com/atharvamhaske/graft/tree/main/pilot">Open the Pilot guide ↗</a>
+          <article id="practice" class="min-w-0 scroll-mt-6 rounded-2xl border border-line bg-white p-5 shadow-sm sm:p-7 md:col-span-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h3 class="text-xl font-semibold tracking-tight">Migration practice</h3>
+              <div class="tabs flex text-xs font-medium text-muted" role="group" aria-label="Fault scenario">
+                <button class="rounded-lg px-3 py-2" data-case="row" aria-pressed="true">Row drift</button>
+                <button class="rounded-lg px-3 py-2" data-case="archive" aria-pressed="false">Damaged ZIP</button>
+              </div>
+            </div>
+            <div id="challenge" class="mt-5 rounded-xl border border-line bg-zinc-50 p-4 font-mono text-sm">Loading recorded evidence…</div>
+            <p id="question" class="mb-3 mt-5 text-sm font-medium"></p>
+            <div id="answers" class="flex flex-wrap gap-2"></div>
+            <p id="feedback" class="mt-3 text-sm leading-relaxed text-muted" role="status"></p>
+          </article>
+          <article id="local" class="col-span-full grid min-w-0 scroll-mt-6 items-center gap-6 rounded-2xl border border-line bg-gradient-to-br from-white to-indigo-50/60 p-4 shadow-sm sm:p-8 lg:grid-cols-[2fr_3fr] lg:gap-10">
+            <div>
+              <h3 class="text-2xl font-semibold tracking-tight">Run it locally</h3>
+              <p class="mt-2 text-sm leading-relaxed text-muted">Rehearse on disposable Docker volumes. You’ll need Go 1.27.4, Make and Docker.</p>
+              <div class="my-5 grid gap-1" role="group" aria-label="Local setup commands">
+                <button data-local="0" aria-pressed="false"><span>01</span>Clone Graft</button>
+                <button data-local="1" aria-pressed="false"><span>02</span>Pull the database images</button>
+                <button data-local="2" aria-pressed="false"><span>03</span>Launch the dashboard</button>
+              </div>
+              <a class="text-sm font-medium text-accent hover:underline" href="https://github.com/atharvamhaske/graft/tree/main/pilot#reproduce-locally">Read the setup guide ↗</a>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center justify-between gap-2 text-sm">
+                <span id="command-title" class="font-medium">Full setup</span>
+                <button class="font-medium text-accent hover:underline" id="show-all" hidden>Show all steps</button>
+              </div>
+              <pre data-label="Terminal" tabindex="0" aria-label="Local commands"><code><span>git clone https://github.com/atharvamhaske/graft.git
+cd graft/pilot</span>
+<span>docker pull postgres:16
+docker pull ghcr.io/ferretdb/ferretdb:1.24.0</span>
+<span>make local &amp;&amp; bin/pilot serve</span></code></pre>
+              <p class="mb-2 text-xs text-muted sm:hidden">Swipe to read long commands. Copy includes each full line.</p>
+              <p class="text-sm leading-relaxed text-muted">After verification, open <a href="http://127.0.0.1:8080" class="font-medium text-accent hover:underline">127.0.0.1:8080 ↗</a> to inspect your run.</p>
+            </div>
           </article>
         </div>
       </section>
@@ -224,5 +251,5 @@ cd pilot &amp;&amp; bin/pilot serve</code></pre>
   </div>
   <script src="/valley.js"></script>
   <script src="/copy.js"></script>
-  <script src="/pilot.js?v=witness"></script>
+  <script src="/pilot.js?v=practice"></script>
 </body></html>

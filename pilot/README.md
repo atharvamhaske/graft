@@ -46,6 +46,10 @@ bin/pilot replay search.json
 
 Replay uses an offline HTTP transport. It checks the method, path, API version and request digest before passing the recorded response to the same decision logic. The cassette retains only recognized signature and action values and verification flags. It omits credentials, connection IDs and document text. A replay is never evidence of live access. The earlier search receipt contains no response body and cannot serve as a cassette.
 
+## Practice a recovery
+
+[Try the two exercises](https://graft-db.pages.dev/pilot#practice). Decide whether to publish when the quantity changes on order 42. Then see what happens to the ZIP checksum when one byte changes. Both exercises run in your browser using recorded evidence.
+
 ## Reproduce locally
 
 With Go 1.27.4, Make and Docker installed, start at the Graft repository root. Run all subsequent commands inside `pilot/`.
