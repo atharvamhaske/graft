@@ -24,6 +24,9 @@ func main() {
 }
 
 func execute(ctx context.Context) (err error) {
+	if len(os.Args) == 5 && os.Args[1] == "brief" {
+		return brief(ctx, os.Args[2], os.Args[3], os.Args[4])
+	}
 	if len(os.Args) > 1 && os.Args[1] == "witness" {
 		return witness(ctx, os.Args[2:])
 	}
@@ -36,7 +39,7 @@ func execute(ctx context.Context) (err error) {
 		}
 	}
 	if len(os.Args) != 2 {
-		return errors.New("usage: pilot local|sprite|serve|check|record FILE|replay FILE|witness")
+		return errors.New("usage: pilot local|sprite|serve|check|record FILE|replay FILE|witness|brief ZIP REPORT OUTPUT.mp3")
 	}
 	mode := os.Args[1]
 	if mode == "check" {
