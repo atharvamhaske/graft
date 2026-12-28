@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en" class="motion-safe:scroll-smooth">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Graft | FerretDB to PostgreSQL</title>
+  <meta name="description" content="Move FerretDB collections to PostgreSQL with Graft. Keep the original BSON, map fields to SQL columns and verify every row before publication.">
+  <link rel="icon" href="/graft.svg">
+  <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="bg-canvas font-sans text-ink antialiased selection:bg-indigo-100">
+  <div class="mx-auto max-w-[980px] border-x border-dashed border-zinc-300">
+    <header class="flex items-center justify-between border-b border-line px-5 py-5 sm:px-11">
+      <a href="#" aria-label="Graft home"><img src="/logo.svg" width="97" height="30" alt="Graft"></a>
+      <nav aria-label="Main" class="flex items-center gap-5 text-sm font-medium sm:gap-8">
+        <a class="hidden text-muted hover:text-accent sm:block" href="#how">How it works</a>
+        <a class="text-muted hover:text-accent" href="#performance">Benchmark</a>
+        <a class="rounded-lg border border-line bg-white px-3 py-2 shadow-sm transition-colors hover:bg-zinc-100" href="#cli">CLI examples</a>
+      </nav>
+    </header>
+    <main>
+      <section class="px-5 pb-12 pt-14 text-center sm:px-11 sm:pb-16 sm:pt-20">
+        <p class="mb-5 font-mono text-xs text-muted"><span class="text-accent">~/</span> Go CLI &amp; Kubernetes operator</p>
+        <h1 class="text-[clamp(34px,6.4vw,64px)] font-semibold leading-[1.08] tracking-[-0.055em]">FerretDB to PostgreSQL.<br>Verified <span class="bg-gradient-to-t from-indigo-100 to-indigo-100 bg-[length:100%_36%] bg-[position:0_86%] bg-no-repeat">row by row.</span></h1>
+        <p class="mx-auto mt-5 max-w-[520px] text-base leading-relaxed text-muted sm:text-lg">Graft turns a collection into a new SQL table. Keep the original BSON and choose which fields become columns.</p>
+        <div class="mt-7 flex flex-wrap justify-center gap-3 text-sm font-medium">
+          <a href="#cli" class="group inline-flex h-11 items-center gap-2 rounded-xl border border-black bg-ink px-4 text-white shadow-press transition-[transform,background-color] duration-150 ease-snap hover:bg-black motion-safe:active:scale-[.97]">Try a command <span class="motion-safe:transition-transform motion-safe:group-hover:translate-y-0.5" aria-hidden="true">↓</span></a>
+          <a href="#how" class="inline-flex h-11 items-center rounded-xl border border-zinc-300 bg-white px-4 shadow-sm transition-transform duration-150 ease-snap hover:bg-zinc-50 motion-safe:active:scale-[.97]">How it works</a>
+        </div>
+        <figure class="relative mt-12 grid rounded-2xl border border-line bg-white text-left shadow-panel sm:grid-cols-2">
+          <div class="min-w-0 border-b border-line sm:border-b-0 sm:border-r">
+            <figcaption class="flex items-center justify-between border-b border-line px-5 py-4 text-sm font-medium sm:px-7"><span>FerretDB</span><code class="text-xs text-muted">shop.orders</code></figcaption>
+            <pre class="px-5 py-6 text-[13px] leading-7 sm:px-7 sm:text-sm sm:leading-7">{
+  "_id": <span class="text-accent">42</span>,
+  "customer": <span class="text-accent">"Ada"</span>,
+  "qty": <span class="text-accent">3</span>,
+  "paid": <span class="text-accent">true</span>
+}</pre>
+          </div>
+          <div class="absolute left-1/2 top-1/2 hidden size-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-xl border border-line bg-white shadow-sm sm:grid"><img src="/graft.svg" alt="" width="22" height="22"></div>
+          <div class="min-w-0">
+            <div class="flex items-center justify-between border-b border-line px-5 py-4 text-sm font-medium sm:px-7"><span>PostgreSQL</span><code class="text-xs text-muted">orders_import</code></div>
+            <div class="px-5 py-6 sm:px-8">
+              <table class="w-full text-sm"><caption class="sr-only">Mapped columns</caption>
+                <thead class="text-muted"><tr class="border-b border-line [&>th]:pb-3 [&>th]:font-medium"><th>customer</th><th>qty</th><th>paid</th></tr></thead>
+                <tbody class="font-mono"><tr class="border-b border-line [&>td]:py-3"><td>Ada</td><td>3</td><td>true</td></tr></tbody>
+              </table>
+              <p class="mt-5 flex items-center gap-2 text-[13px] text-muted"><span class="text-accent" aria-hidden="true">✓</span> ID, JSON and original BSON preserved</p>
+            </div>
+          </div>
+        </figure>
+      </section>
+      <section id="how" class="border-t border-line px-5 py-12 sm:px-11">
+        <h2 class="text-3xl font-medium tracking-tight">How it works</h2>
+        <ol class="mt-7 grid gap-6 text-[15px] leading-relaxed text-muted sm:grid-cols-3 [&>li]:border-t [&>li]:border-line [&>li]:pt-5 [&_h3]:mb-2 [&_h3]:font-semibold [&_h3]:text-ink [&_span]:mr-2 [&_span]:font-mono [&_span]:text-xs [&_span]:text-accent">
+          <li><h3><span>01</span>Copy</h3>Pause source writes. Copy directly to PostgreSQL or stage a snapshot in S3 for a later restore.</li>
+          <li><h3><span>02</span>Resume</h3>Enable batch checkpoints to save progress with each commit. After an interruption, rerun the same command.</li>
+          <li><h3><span>03</span>Verify</h3>Graft checks IDs, row counts, BSON, JSON and mapped values before publishing the new table in one transaction.</li>
+        </ol>
+      </section>
+      <section id="cli" class="border-t border-line px-5 py-12 sm:px-11">
+        <h2 class="text-3xl font-medium tracking-tight">CLI examples</h2>
+        <p class="mt-3 text-[15px] leading-relaxed text-muted">Run these examples locally with Graft installed. Use a fresh table or S3 prefix for each migration.</p>
+        <div role="group" aria-label="Migration example" class="mt-6 flex flex-wrap gap-1 text-sm font-medium text-muted [&_button]:rounded-lg [&_button]:px-3 [&_button]:py-2 [&_button]:transition-colors [&_button]:hover:bg-zinc-100 [&_button]:aria-pressed:bg-indigo-100 [&_button]:aria-pressed:text-indigo-800">
+          <button aria-pressed="true">Direct copy</button><button aria-pressed="false">Stage to S3</button><button aria-pressed="false">Restore</button>
+        </div>
+        <div class="mt-3 flex items-start gap-3 rounded-xl bg-ink p-5 text-white">
+          <code id="command" class="min-w-0 flex-1 break-words text-sm leading-6">graft shop orders orders_import customer:text qty:bigint paid:boolean</code>
+          <button id="copy" class="rounded-md border border-white/20 px-2.5 py-1 text-xs font-medium hover:bg-white/10 motion-safe:active:scale-95" aria-live="polite">Copy</button>
+        </div>
+        <p id="hint" aria-live="polite" class="mt-3 text-sm leading-relaxed text-muted">Set FERRETDB_URI and DATABASE_URL. Keep source writes paused through verification.</p>
+      </section>
+      <section id="performance" class="grid gap-6 border-t border-line px-5 py-12 sm:grid-cols-2 sm:px-11">
+        <div><h2 class="text-3xl font-medium tracking-tight">Local benchmark</h2><p class="mt-3 text-sm leading-relaxed text-muted">Apple M5 · 30,000 documents · Median of three runs with four workers and pipelined verification.</p></div>
+        <p class="self-center sm:text-right"><strong class="block text-5xl font-semibold tracking-tighter tabular-nums">12,005</strong><span class="text-sm text-muted">documents copied and verified per second</span></p>
+      </section>
+    </main>
+    <footer class="flex items-center justify-between gap-4 border-t border-line px-5 py-7 text-sm text-muted sm:px-11">
+      <img width="78" height="24" src="/logo.svg" alt="Graft"><a href="#" class="hover:text-accent">Back to top ↑</a>
+    </footer>
+  </div>
+  <script src="/examples.js"></script>
+</body>
+</html>
