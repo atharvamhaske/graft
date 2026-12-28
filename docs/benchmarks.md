@@ -396,6 +396,8 @@ We killed a restore process after 7,523 rows had committed. The target remained 
 
 ### Concurrent S3 downloads
 
+We also stalled the second of three downloads after the HTTP headers arrived. With SeaweedFS, eight PostgreSQL partitions and `GRAFT_S3_TIMEOUT=1s`, Graft stopped with one row committed and the target hidden. On retry it copied chunks 1 and 2, then read all three chunks for verification. PostgreSQL held three unique IDs and no checkpoint. Run `go test -race -run '^TestStalledObjectTransfer$' .` to check the upload and download deadlines locally.
+
 Try four downloads when the restore spends time waiting for the object store. Keep one when memory is tight. The writer commits chunks in order, and verification reads the snapshot again in the same order.
 
 On an Apple M5, we staged 96,000 orders from FerretDB 1.24 to local SeaweedFS. Each order had an integer ID, a quantity and a 1 KiB string. The snapshot held 102,336,000 BSON bytes in 13 chunks. We ran the restore CLI against PostgreSQL 16, mapping `qty:bigint`. For the delayed runs a local Go proxy waited 150 ms before forwarding each chunk GET. This simulates latency only.

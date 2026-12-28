@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -21,8 +22,9 @@ import (
 )
 
 type objectStore struct {
-	client *s3.Client
-	bucket string
+	client  *s3.Client
+	bucket  string
+	timeout time.Duration
 }
 
 func openStore(ctx context.Context, bucket string) (*objectStore, error) {
@@ -40,6 +42,14 @@ func openStore(ctx context.Context, bucket string) (*objectStore, error) {
 			return nil, errors.New("GRAFT_S3_ENDPOINT requires HTTPS except on loopback")
 		}
 	}
+	timeout := 2 * time.Minute
+	if value, ok := os.LookupEnv("GRAFT_S3_TIMEOUT"); ok {
+		d, err := time.ParseDuration(value)
+		if err != nil || d <= 0 {
+			return nil, errors.New("GRAFT_S3_TIMEOUT must be a positive duration such as 2m")
+		}
+		timeout = d
+	}
 	cfg, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
 		return nil, err
@@ -55,10 +65,12 @@ func openStore(ctx context.Context, bucket string) (*objectStore, error) {
 			o.UsePathStyle = true
 		}
 	})
-	return &objectStore{client: client, bucket: bucket}, nil
+	return &objectStore{client: client, bucket: bucket, timeout: timeout}, nil
 }
 
 func (s *objectStore) put(ctx context.Context, key string, data []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
 	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{Bucket: &s.bucket, Key: &key, Body: bytes.NewReader(data), IfNoneMatch: aws.String("*")})
 	var response *smithyhttp.ResponseError
 	if !errors.As(err, &response) || (response.HTTPStatusCode() != http.StatusPreconditionFailed && response.HTTPStatusCode() != http.StatusConflict) {
@@ -78,6 +90,8 @@ func (s *objectStore) get(ctx context.Context, key string, maxBytes int64) ([]by
 	if maxBytes < 0 || maxBytes > maxDocument+sha256.Size {
 		return nil, errors.New("invalid S3 object size limit")
 	}
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
 	obj, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key})
 	var missing *types.NoSuchKey
 	if errors.As(err, &missing) {

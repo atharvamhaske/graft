@@ -107,6 +107,8 @@ The final manifest records the row and chunk counts and a hash of all chunk dige
 
 Restore uses one PostgreSQL writer and creates an ordinary table by default. The writer commits each chunk and its checkpoint together in order. Rerun the same command to resume. Graft reads the full snapshot again and checks the ordered digest, BSON, JSON, mapped values and row count. A completed restore verifies the published table on retry.
 
+Each S3 read or upload has a two-minute deadline, including SDK retries and reading the response body. For a slow link, set `GRAFT_S3_TIMEOUT=5m` on the CLI. If a transfer times out, rerun the same command. The deadline resets for each object.
+
 If the object store responds slowly, try `GRAFT_S3_DOWNLOADS=4`. The [download benchmark](benchmarks.md#concurrent-s3-downloads) compares one and four downloads. The default is one and the limit is eight. You can change this setting on retry.
 
 Each downloader can hold one extra chunk during copying and verification. Four downloaders plus the current chunk can hold about 40 MiB of typical BSON payloads or up to 80 MiB with large documents. Allow additional memory for buffers, conversion and PostgreSQL verification. A slow or missing chunk holds up later commits, even if those downloads finished first.

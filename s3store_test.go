@@ -245,3 +245,39 @@ func testSnapshot(t *testing.T, endpoint string) snapshot {
 	}
 	return s
 }
+
+func TestStalledObjectTransfer(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.Header().Set("Content-Length", "8")
+			w.(http.Flusher).Flush()
+		} else {
+			_, _ = io.Copy(io.Discard, r.Body)
+		}
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	t.Setenv("GRAFT_S3_ENDPOINT", server.URL)
+	t.Setenv("AWS_ACCESS_KEY_ID", "test")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+	t.Setenv("AWS_REGION", "us-east-1")
+	for _, value := range []string{"0s", "-1s", "invalid"} {
+		t.Setenv("GRAFT_S3_TIMEOUT", value)
+		if _, err := openStore(t.Context(), "snapshots"); err == nil || !strings.Contains(err.Error(), "GRAFT_S3_TIMEOUT") {
+			t.Errorf("timeout %q: %v", value, err)
+		}
+	}
+	t.Setenv("GRAFT_S3_TIMEOUT", "150ms")
+	store, err := openStore(t.Context(), "snapshots")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if data, err := store.get(ctx, "run/stall", 8); !errors.Is(err, context.DeadlineExceeded) || data != nil || ctx.Err() != nil {
+		t.Fatalf("stalled body returned %q, err=%v parent=%v", data, err, ctx.Err())
+	}
+	if err := store.put(ctx, "run/stall", []byte("snapshot")); !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Fatalf("stalled upload err=%v parent=%v", err, ctx.Err())
+	}
+}
