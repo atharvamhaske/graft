@@ -389,15 +389,25 @@ func TestPublishedRunRetry(t *testing.T) {
 	if err := conn.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("published table changed: %d %v", count, err)
 	}
+	if err := coll.Drop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err != nil {
+		t.Fatalf("retry after retiring the paused source: %v", err)
+	}
+	t.Setenv("GRAFT_RUN_ID", "")
+	if err := run(); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("retry without a run ID must verify the source: %v", err)
+	}
 	t.Setenv("GRAFT_RUN_ID", "other")
-	if err := run(); err == nil {
-		t.Fatal("accepted another migration's receipt")
+	if err := run(); err == nil || !strings.Contains(err.Error(), "without a matching run receipt") {
+		t.Fatalf("wrong run ID: %v", err)
 	}
 	t.Setenv("GRAFT_RUN_ID", "first")
 	if _, err := conn.Exec(ctx, "TRUNCATE "+table); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(); err == nil {
-		t.Fatal("accepted truncated table")
+	if err := run(); err == nil || !strings.Contains(err.Error(), "expected 1") {
+		t.Fatalf("truncated table: %v", err)
 	}
 }

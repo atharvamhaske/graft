@@ -126,20 +126,6 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	}
 	ctx = wire.context(ctx)
 	defer wire.report()
-	client, err := mongo.Connect(clientOptions)
-	if err != nil {
-		return 0, 0, err
-	}
-	defer client.Disconnect(context.Background())
-	source := client.Database(db)
-	names, err := source.ListCollectionNames(ctx, bson.D{{Key: "name", Value: collection}})
-	if err != nil {
-		return 0, 0, err
-	}
-	if len(names) != 1 || names[0] != collection {
-		return 0, 0, fmt.Errorf("collection %q not found", collection)
-	}
-	coll := source.Collection(collection)
 	conn, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
 		return 0, 0, err
@@ -157,6 +143,30 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			return 0, 0, err
 		}
 	}
+	table := pgx.Identifier{"public", name}
+	var checkReceipt bool
+	if runID != "" && role != "worker" {
+		if err := conn.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table.Sanitize()).Scan(&checkReceipt); err != nil {
+			return 0, 0, err
+		}
+	}
+	var coll *mongo.Collection
+	if !checkReceipt {
+		client, err := mongo.Connect(clientOptions)
+		if err != nil {
+			return 0, 0, err
+		}
+		defer client.Disconnect(context.Background())
+		source := client.Database(db)
+		names, err := source.ListCollectionNames(ctx, bson.D{{Key: "name", Value: collection}})
+		if err != nil {
+			return 0, 0, err
+		}
+		if len(names) != 1 || names[0] != collection {
+			return 0, 0, fmt.Errorf("collection %q not found", collection)
+		}
+		coll = source.Collection(collection)
+	}
 	var expected int64
 	var changes *capture
 	if liveURL != "" {
@@ -172,16 +182,15 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 				log.Printf("capture cleanup failed for %s: %v", changes.journal, err)
 			}
 		}()
-		if role != "worker" {
+		if !checkReceipt && role != "worker" {
 			expected, err = changes.count(ctx)
 		}
-	} else if role != "worker" {
+	} else if !checkReceipt && role != "worker" {
 		expected, err = coll.CountDocuments(ctx, bson.D{})
 	}
 	if err != nil {
 		return 0, 0, err
 	}
-	table := pgx.Identifier{"public", name}
 	fields, schema := copySchema(cols, partitions)
 	plan := copyPlan{direct: direct, changes: changes, coll: coll, fields: fields, cols: cols, batch: batch}
 	var single idRange
@@ -213,9 +222,14 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		if liveURL != "" {
 			durableID = fmt.Sprintf("%x", signature[:16])
 		}
-		stage, n, key, err := checkpoint(ctx, conn, name, schema, signature[:], expected, liveURL != "")
-		if err != nil {
-			return 0, 0, err
+		var stage pgx.Identifier
+		var n int64
+		var key bson.RawValue
+		if !checkReceipt {
+			stage, n, key, err = checkpoint(ctx, conn, name, schema, signature[:], expected, liveURL != "")
+			if err != nil {
+				return 0, 0, err
+			}
 		}
 		if stage == nil {
 			err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
