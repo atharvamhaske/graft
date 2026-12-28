@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
+
 	"errors"
 	"fmt"
 	"os"
@@ -47,11 +47,6 @@ func execute(ctx context.Context) (err error) {
 	default:
 		return errors.New("unknown mode")
 	}
-	return trial.Rehearse(ctx, run, func(e trial.Evidence) error {
-		return json.NewEncoder(os.Stdout).Encode(struct {
-			Backend string `json:"backend"`
-			RunID   string `json:"run_id"`
-			trial.Evidence
-		}{mode, runID, e})
-	})
+	r := report{ID: runID, Backend: mode}
+	return r.rehearse(ctx, run)
 }
