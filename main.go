@@ -89,6 +89,14 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		return 0, 0, fmt.Errorf("collection %q not found", collection)
 	}
 	coll := source.Collection(collection)
+	conn, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		return 0, 0, err
+	}
+	defer conn.Close(context.Background())
+	if err := reserveTarget(ctx, conn, name, batch > 0); err != nil {
+		return 0, 0, err
+	}
 	var expected int64
 	var changes *capture
 	if liveURL != "" {
@@ -111,11 +119,6 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 	if err != nil {
 		return 0, 0, err
 	}
-	conn, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
-	if err != nil {
-		return 0, 0, err
-	}
-	defer conn.Close(context.Background())
 	table := pgx.Identifier{"public", name}
 	fields := []string{"id", "document", "raw_bson"}
 	definitions := []string{"id bytea PRIMARY KEY", "document json NOT NULL", "raw_bson bytea NOT NULL"}
@@ -357,19 +360,46 @@ func (c column) convert(v bson.RawValue) (any, error) {
 	return nil, fmt.Errorf("field %q: cannot map BSON %s to %s", c.name, v.Type, c.sqlType)
 }
 
+func reserveTarget(ctx context.Context, conn *pgx.Conn, name string, batched bool) error {
+	switch name {
+	case "graft_checkpoints", "graft_completions", "graft_ranges":
+		return fmt.Errorf("reserved target %q", name)
+	}
+	var locked bool
+	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtextextended($1,0))", name).Scan(&locked); err != nil {
+		return err
+	}
+	if !locked {
+		return fmt.Errorf("target %q is busy", name)
+	}
+	if batched {
+		return nil
+	}
+	var present bool
+	if err := conn.QueryRow(ctx, "SELECT to_regclass('public.graft_checkpoints') IS NOT NULL").Scan(&present); err != nil {
+		return err
+	}
+	if present {
+		var pending bool
+		if err := conn.QueryRow(ctx, "SELECT EXISTS(SELECT FROM public.graft_checkpoints WHERE target=$1)", name).Scan(&pending); err != nil {
+			return err
+		}
+		if pending {
+			return fmt.Errorf("target %q has a pending checkpoint, resume with GRAFT_BATCH_ROWS", name)
+		}
+	}
+	return nil
+}
+
 func checkpoint(ctx context.Context, conn *pgx.Conn, name, schema string, signature []byte, expected int64, live bool) (pgx.Identifier, int64, bson.RawValue, error) {
 	var stage string
 	var copied int64
 	var last bson.RawValue
 	var exists bool
 	err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-		var locked bool
-		err := tx.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtextextended($1,0)),to_regclass($2) IS NOT NULL", name, pgx.Identifier{"public", name}.Sanitize()).Scan(&locked, &exists)
+		err := tx.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", pgx.Identifier{"public", name}.Sanitize()).Scan(&exists)
 		if err != nil {
 			return err
-		}
-		if !locked || name == "graft_checkpoints" || name == "graft_completions" || name == "graft_ranges" {
-			return fmt.Errorf("target %q already exists or is busy", name)
 		}
 		_, err = tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS public.graft_completions (
  target text PRIMARY KEY, relation oid NOT NULL, signature bytea NOT NULL, expected bigint NOT NULL)`)

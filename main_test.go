@@ -190,6 +190,17 @@ func TestResume(t *testing.T) {
 	if _, _, err := run("qty:text"); err == nil || !strings.Contains(err.Error(), "checkpoint mismatch") {
 		t.Fatalf("changed mapping: %v", err)
 	}
+	t.Run("unbatched retry", func(t *testing.T) {
+		// Restore the parent test's batch size after removing the variable.
+		t.Setenv("GRAFT_BATCH_ROWS", "")
+		if err := os.Unsetenv("GRAFT_BATCH_ROWS"); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, _, err := migrate(ctx, "graft_test", name, name); err == nil || !strings.Contains(err.Error(), "checkpoint") {
+			t.Fatalf("expected pending checkpoint to prevent publication, got %v", err)
+		}
+	})
 	// Repair only the uncommitted test fixture.
 	if _, err := coll.UpdateOne(ctx, bson.M{"_id": 3}, bson.M{"$set": bson.M{"qty": 30}}); err != nil {
 		t.Fatal(err)
@@ -332,4 +343,23 @@ func BenchmarkDocumentRowParallel(b *testing.B) {
 			}
 		}
 	})
+}
+
+func TestBusyTarget(t *testing.T) {
+	coll, conn := integrationSource(t)
+	ctx, name := t.Context(), coll.Name()
+	if _, err := coll.InsertOne(ctx, bson.M{"_id": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock(hashtextextended($1,0))", name); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+pgx.Identifier{"public", name}.Sanitize())
+	if _, _, err := migrate(ctx, "graft_test", name, name); err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Fatalf("unbatched competitor: %v", err)
+	}
+	t.Setenv("GRAFT_BATCH_ROWS", "1")
+	if _, _, err := migrate(ctx, "graft_test", name, name); err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Fatalf("batched competitor: %v", err)
+	}
 }
