@@ -85,13 +85,18 @@ func TestRollback(t *testing.T) {
 	}
 }
 
-func BenchmarkDocumentRow(b *testing.B) {
+func benchmarkRaw(b *testing.B) bson.Raw {
 	raw, err := bson.Marshal(bson.M{"_id": int64(1), "payload": string(bytes.Repeat([]byte("a"), 1024))})
 	if err != nil {
 		b.Fatal(err)
 	}
 	b.SetBytes(int64(len(raw)))
 	b.ReportAllocs()
+	return raw
+}
+
+func BenchmarkDocumentRow(b *testing.B) {
+	raw := benchmarkRaw(b)
 	encoder := newRowEncoder()
 	for b.Loop() {
 		if _, err := encoder.documentRow(raw); err != nil {
@@ -314,4 +319,17 @@ func TestVerificationStopsOnFirstBadBatch(t *testing.T) {
 	if err := conn.QueryRow(ctx, "SELECT bool_and(length(raw_bson)>0) FROM "+table.Sanitize()).Scan(&intact); err != nil || !intact {
 		t.Fatalf("rollback: %v, %v", intact, err)
 	}
+}
+
+func BenchmarkDocumentRowParallel(b *testing.B) {
+	raw := benchmarkRaw(b)
+	b.RunParallel(func(pb *testing.PB) {
+		encoder := newRowEncoder()
+		for pb.Next() {
+			if _, err := encoder.documentRow(raw); err != nil {
+				b.Error(err)
+				return
+			}
+		}
+	})
 }
