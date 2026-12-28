@@ -194,11 +194,11 @@ export function Runs({
                     </td>
                     <td className="hidden px-4 xl:table-cell">
                       <div className="flex items-center gap-2 font-mono text-xs tracking-[-.03em] text-zinc-600">
-                        <span className="max-w-32 2xl:max-w-44 truncate" title={p.source + ' / ' + p.from}>
+                        <span className="max-w-36 min-[1380px]:max-w-44 truncate" title={p.source + ' / ' + p.from}>
                           {p.from}
                         </span>
                         <ArrowRight size={13} className="shrink-0 text-zinc-400" />
-                        <span className="max-w-32 2xl:max-w-44 truncate" title={p.target + ' / ' + p.to}>
+                        <span className="max-w-36 min-[1380px]:max-w-44 truncate" title={p.target + ' / ' + p.to}>
                           {p.to}
                         </span>
                       </div>
