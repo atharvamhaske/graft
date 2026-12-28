@@ -1,0 +1,17 @@
+{
+  "run_id": "dmj4mimpwgv56dzs",
+  "backend": "sprite",
+  "started": "2026-12-28T19:58:08.539151083Z",
+  "state": "failed",
+  "credential_variable_matches": 0,
+  "events": [
+    {
+      "sprite": "pilot-template",
+      "checkpoint": "v1",
+      "phase": "checkpoint",
+      "published": false,
+      "elapsed_ms": 5457
+    }
+  ],
+  "calls": null
+}
