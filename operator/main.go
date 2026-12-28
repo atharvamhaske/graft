@@ -35,6 +35,7 @@ type migrationSpec struct {
 	Table      string   `json:"table"`
 	Mappings   []string `json:"mappings"`
 	BatchRows  int64    `json:"batchRows"`
+	WorkerPods int64    `json:"workerPods,omitempty"`
 	Workers    int64    `json:"workers"`
 	Reader     string   `json:"reader"`
 	Online     bool     `json:"online"`
@@ -89,35 +90,101 @@ func (c controller) reconcile(ctx context.Context, m *unstructured.Unstructured)
 		return err
 	}
 	name := "graft-" + string(m.GetUID())
-	job, err := c.jobs.Get(ctx, name, meta.GetOptions{})
+	pods, _, err := unstructured.NestedInt64(m.Object, "spec", "workerPods")
+	if err != nil {
+		return err
+	}
+	jobs := []managedJob{{name: name}}
+	if pods > 0 {
+		jobs[0].role = "coordinator"
+		jobs = append(jobs, managedJob{name: name + "-workers", role: "worker"})
+	}
+	for i := range jobs {
+		if err := c.inspectJob(ctx, m, &jobs[i]); err != nil {
+			return err
+		}
+	}
+	next, message := jobs[0].phase, jobs[0].message
+	if next != "Succeeded" {
+		for i, job := range jobs {
+			if job.phase == "Failed" {
+				next, message = "Failed", job.name+": "+job.message
+				if len(jobs) == 2 {
+					if err := c.stopJob(ctx, jobs[1-i]); err != nil {
+						return err
+					}
+				}
+				break
+			}
+			if job.phase == "Running" {
+				next = "Running"
+			}
+		}
+	}
+	if next != "Failed" && next != "Succeeded" {
+		for _, job := range jobs {
+			if job.object != nil {
+				continue
+			}
+			desired, err := workerJob(m, job.name, c.image, job.role)
+			if err != nil {
+				return err
+			}
+			if _, err := c.jobs.Create(ctx, desired, meta.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+				return err
+			}
+		}
+	}
+	if next == phase {
+		return nil
+	}
+	status := map[string]any{"phase": next, "jobName": name, "message": message}
+	if pods > 0 {
+		status["workerJobName"] = jobs[1].name
+	}
+	m.Object["status"] = status
+	_, err = c.resources.UpdateStatus(ctx, m, meta.UpdateOptions{})
+	return err
+}
+
+type managedJob struct {
+	name, role, phase, message string
+	object                     *unstructured.Unstructured
+}
+
+func (c controller) inspectJob(ctx context.Context, m *unstructured.Unstructured, j *managedJob) error {
+	job, err := c.jobs.Get(ctx, j.name, meta.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		desired, buildErr := workerJob(m, name, c.image)
-		if buildErr != nil {
-			return buildErr
-		}
-		job, err = c.jobs.Create(ctx, desired, meta.CreateOptions{})
-		if apierrors.IsAlreadyExists(err) {
-			return nil
-		}
+		j.phase = "Pending"
+		return nil
 	}
 	if err != nil {
 		return err
 	}
 	if !meta.IsControlledBy(job, m) {
-		return fmt.Errorf("job %s belongs to another owner", name)
+		return fmt.Errorf("job %s belongs to another owner", j.name)
 	}
+	j.object = job
 	var status batch.JobStatus
 	if raw, ok := job.Object["status"].(map[string]any); ok {
 		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw, &status); err != nil {
 			return err
 		}
 	}
-	next, message := jobPhase(status)
-	if next == phase {
+	j.phase, j.message = jobPhase(status)
+	return nil
+}
+
+func (c controller) stopJob(ctx context.Context, j managedJob) error {
+	if j.object == nil || j.phase == "Succeeded" || j.phase == "Failed" {
 		return nil
 	}
-	m.Object["status"] = map[string]any{"phase": next, "jobName": name, "message": message}
-	_, err = c.resources.UpdateStatus(ctx, m, meta.UpdateOptions{})
+	uid := j.object.GetUID()
+	policy := meta.DeletePropagationBackground
+	err := c.jobs.Delete(ctx, j.name, meta.DeleteOptions{Preconditions: &meta.Preconditions{UID: &uid}, PropagationPolicy: &policy})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
 	return err
 }
 
@@ -139,7 +206,7 @@ func jobPhase(status batch.JobStatus) (string, string) {
 	return "Pending", ""
 }
 
-func workerJob(m *unstructured.Unstructured, name, image string) (*unstructured.Unstructured, error) {
+func workerJob(m *unstructured.Unstructured, name, image, role string) (*unstructured.Unstructured, error) {
 	var spec migrationSpec
 	fields, ok := m.Object["spec"].(map[string]any)
 	if !ok {
@@ -161,6 +228,12 @@ func workerJob(m *unstructured.Unstructured, name, image string) (*unstructured.
 		{Name: "GRAFT_READER", Value: spec.Reader},
 		{Name: "GRAFT_BATCH_ROWS", Value: strconv.FormatInt(spec.BatchRows, 10)},
 		{Name: "GRAFT_WORKERS", Value: strconv.FormatInt(spec.Workers, 10)},
+	}
+	if role != "" {
+		if spec.Workers < 2 || spec.WorkerPods < 1 || spec.WorkerPods > spec.Workers || spec.Workers > 32 {
+			return nil, fmt.Errorf("invalid distributed range or pod count")
+		}
+		env = append(env, core.EnvVar{Name: "GRAFT_ROLE", Value: role})
 	}
 	keys := []string{"FERRETDB_URI", "DATABASE_URL"}
 	if spec.Online {
@@ -196,6 +269,10 @@ func workerJob(m *unstructured.Unstructured, name, image string) (*unstructured.
 				}},
 			}},
 		},
+	}
+	if role == "worker" {
+		job.Spec.Parallelism = new(int32(spec.WorkerPods))
+		job.Spec.Completions = new(int32(spec.WorkerPods))
 	}
 	obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&job)
 	return &unstructured.Unstructured{Object: obj}, err

@@ -1,6 +1,6 @@
 # Graft operator
 
-The operator polls its namespace every five seconds. Each immutable GraftMigration owns one Job named from the resource UID. The worker uses the namespace's `graft-connections` Secret. Only grant migration creation to users trusted to copy from the configured source into the configured destination.
+The operator polls its namespace every five seconds. Each immutable GraftMigration owns its Jobs, named from the resource UID. The worker uses the namespace's `graft-connections` Secret. Only grant migration creation to users trusted to copy from the configured source into the configured destination.
 
 ## Local installation
 
@@ -15,7 +15,20 @@ kubectl apply -f operator.yaml
 kubectl rollout status deployment/graft-operator
 ```
 
-Edit [example.yaml](example.yaml). By default, pause source writes through successful verification. Each Job runs one worker process with `spec.batchRows` set to 2,000. Set `spec.workers` from 1 to 32 to control concurrent ID ranges inside that process. Keep the worker count and connection URLs unchanged on retry.
+Edit [example.yaml](example.yaml). By default, pause source writes through successful verification. By default one Job runs one importer process with `spec.batchRows` set to 2,000. Set `spec.workers` from 1 to 32 to control concurrent ID ranges inside that process. Keep the worker count and connection URLs unchanged on retry.
+
+## Distributed copy
+
+Add these fields under `spec` to run one coordinator and three worker pods across twelve ranges.
+
+```yaml
+  workers: 12
+  workerPods: 3
+```
+
+Use an importer image with distributed roles (commit `37fa834` or later). Set `workers` from 2 to 32 and `workerPods` from 1 to the range count. Omit `workerPods` for a single process. Keep the range count fixed when resuming. The pod count may change.
+
+The coordinator Job in `status.jobName` plans ranges, verifies and publishes. The parallel Job in `status.workerJobName` claims ranges using PostgreSQL session locks. A disconnected worker releases its range for another pod to resume. Worker completion alone cannot mark a migration successful.
 
 ## Online capture
 
@@ -37,4 +50,4 @@ kubectl create -f example.yaml
 kubectl get graftmigrations -w
 ```
 
-Failed indicates the Job exhausted its retries. Inspect `status.message` and the worker logs with `kubectl logs job/<status.jobName>`. Fix the cause and create a new resource with a new name and the same spec to resume. Deleting a migration removes its owned Job. PostgreSQL tables and checkpoints persist.
+If a Job exhausts its retries before publication, the operator stops the unfinished peer and reports Failed. Inspect `status.message` and the failed Job logs with `kubectl logs -l job-name=<job-name> --prefix`. Fix the cause and create a new resource with a new name and the same spec to resume. Deleting a migration removes its owned Jobs. PostgreSQL tables and checkpoints persist.

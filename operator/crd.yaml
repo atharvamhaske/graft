@@ -32,7 +32,10 @@ spec:
                   message: Create a new migration to change the spec
                 - rule: "self.reader != 'postgres' || self.online"
                   message: The postgres reader requires online capture
+                - rule: "!has(self.workerPods) || (self.workers >= 2 && self.workerPods <= self.workers)"
+                  message: Distributed copies need at least two ranges and at most one pod per range
               properties:
+                workerPods: {type: integer, format: int64, minimum: 1, maximum: 32}
                 reader: {type: string, enum: [wire, postgres], default: wire}
                 database: {type: string, minLength: 1, maxLength: 63}
                 collection: {type: string, minLength: 1, maxLength: 255}
@@ -49,4 +52,5 @@ spec:
               properties:
                 phase: {type: string, enum: [Pending, Running, Succeeded, Failed]}
                 jobName: {type: string}
+                workerJobName: {type: string}
                 message: {type: string}

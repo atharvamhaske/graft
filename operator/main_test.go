@@ -16,20 +16,23 @@ import (
 
 type store struct {
 	dynamic.ResourceInterface
-	job              *unstructured.Unstructured
+	jobs             map[string]*unstructured.Unstructured
 	created, updates int
 }
 
 func (s *store) Get(_ context.Context, name string, _ meta.GetOptions, _ ...string) (*unstructured.Unstructured, error) {
-	if s.job == nil {
+	if s.jobs[name] == nil {
 		return nil, apierrors.NewNotFound(batch.Resource("jobs"), name)
 	}
-	return s.job, nil
+	return s.jobs[name], nil
 }
 
 func (s *store) Create(_ context.Context, job *unstructured.Unstructured, _ meta.CreateOptions, _ ...string) (*unstructured.Unstructured, error) {
 	s.created++
-	s.job = job
+	if s.jobs == nil {
+		s.jobs = make(map[string]*unstructured.Unstructured)
+	}
+	s.jobs[job.GetName()] = job
 	return job, nil
 }
 
@@ -51,10 +54,10 @@ func TestReconcile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if s.created != 1 || s.updates != 1 || !meta.IsControlledBy(s.job, m) {
+	if s.created != 1 || s.updates != 1 || !meta.IsControlledBy(s.jobs["graft-123"], m) {
 		t.Fatal("expected one owned Job and one status update")
 	}
-	containers, _, err := unstructured.NestedSlice(s.job.Object, "spec", "template", "spec", "containers")
+	containers, _, err := unstructured.NestedSlice(s.jobs["graft-123"].Object, "spec", "template", "spec", "containers")
 	if err != nil || len(containers) != 1 {
 		t.Fatal("missing worker", err)
 	}
@@ -62,11 +65,11 @@ func TestReconcile(t *testing.T) {
 	if err != nil || !slices.Equal(args, []string{"shop", "orders", "$$(DATABASE_URL)", "qty:bigint"}) {
 		t.Fatal(args, err)
 	}
-	s.job.Object["status"] = map[string]any{"conditions": []any{map[string]any{"type": "Complete", "status": "True"}}}
+	s.jobs["graft-123"].Object["status"] = map[string]any{"conditions": []any{map[string]any{"type": "Complete", "status": "True"}}}
 	if err := c.reconcile(t.Context(), m); err != nil {
 		t.Fatal(err)
 	}
-	s.job = nil
+	s.jobs = nil
 	if err := c.reconcile(t.Context(), m); err != nil || s.created != 1 || s.updates != 2 {
 		t.Fatal("restarted terminal migration", err)
 	}
@@ -92,7 +95,7 @@ func TestWorkerSettings(t *testing.T) {
 			spec["workers"] = int64(4)
 		}
 		m := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
-		obj, err := workerJob(m, "job", "worker:test")
+		obj, err := workerJob(m, "job", "worker:test", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -127,8 +130,91 @@ func TestWorkerSettings(t *testing.T) {
 func TestInvalidReader(t *testing.T) {
 	for _, spec := range []map[string]any{{"reader": "postgres"}, {"reader": "bad", "online": true}} {
 		m := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
-		if _, err := workerJob(m, "job", "worker:test"); err == nil {
+		if _, err := workerJob(m, "job", "worker:test", ""); err == nil {
 			t.Errorf("accepted %v", spec)
 		}
+	}
+}
+
+func (s *store) Delete(_ context.Context, name string, opts meta.DeleteOptions, _ ...string) error {
+	if opts.Preconditions == nil || opts.Preconditions.UID == nil || *opts.Preconditions.UID != s.jobs[name].GetUID() {
+		panic("unsafe deletion")
+	}
+	delete(s.jobs, name)
+	return nil
+}
+
+func TestDistributedJobs(t *testing.T) {
+	for _, fail := range []string{"", "graft-123", "graft-123-workers"} {
+		t.Run("failure="+fail, func(t *testing.T) {
+			m := &unstructured.Unstructured{Object: map[string]any{
+				"apiVersion": "graft.atharvamhaske.dev/v1alpha1", "kind": "GraftMigration",
+				"metadata": map[string]any{"namespace": "lab", "name": "orders", "uid": "123"},
+				"spec":     map[string]any{"database": "shop", "collection": "orders", "table": "orders_copy", "batchRows": int64(100), "workers": int64(12), "workerPods": int64(3)},
+			}}
+			s := new(store)
+			c := controller{resources: s, jobs: s, image: "worker:test"}
+			check := func(want string) {
+				t.Helper()
+				if err := c.reconcile(t.Context(), m); err != nil {
+					t.Fatal(err)
+				}
+				phase, _, _ := unstructured.NestedString(m.Object, "status", "phase")
+				if phase != want {
+					t.Fatalf("phase %q, want %q", phase, want)
+				}
+			}
+			check("Pending")
+			check("Pending")
+			if s.created != 2 || len(s.jobs) != 2 {
+				t.Fatalf("created %d jobs", s.created)
+			}
+			for name, role := range map[string]string{"graft-123": "coordinator", "graft-123-workers": "worker"} {
+				obj := s.jobs[name]
+				if obj == nil || !meta.IsControlledBy(obj, m) {
+					t.Fatalf("missing owned %s", name)
+				}
+				var job batch.Job
+				if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &job); err != nil {
+					t.Fatal(err)
+				}
+				env := job.Spec.Template.Spec.Containers[0].Env
+				if !slices.Contains(env, core.EnvVar{Name: "GRAFT_ROLE", Value: role}) {
+					t.Fatalf("missing %s role", role)
+				}
+				if role == "worker" && (*job.Spec.Parallelism != 3 || *job.Spec.Completions != 3) {
+					t.Fatal("worker pod count")
+				}
+			}
+			finish := func(name, condition string) {
+				s.jobs[name].Object["status"] = map[string]any{"conditions": []any{map[string]any{"type": condition, "status": "True"}}}
+			}
+			if fail != "" {
+				finish(fail, "Failed")
+				check("Failed")
+				if len(s.jobs) != 1 || s.jobs[fail] == nil {
+					t.Fatal("failed to stop peer")
+				}
+				check("Failed")
+				return
+			}
+			s.jobs["graft-123"].Object["status"] = map[string]any{"active": int64(1)}
+			finish("graft-123-workers", "Complete")
+			check("Running")
+			finish("graft-123", "Complete")
+			check("Succeeded")
+		})
+	}
+}
+
+func TestForeignWorkerJob(t *testing.T) {
+	m := &unstructured.Unstructured{Object: map[string]any{
+		"metadata": map[string]any{"uid": "123"},
+		"spec":     map[string]any{"workerPods": int64(2), "workers": int64(4)},
+	}}
+	s := &store{jobs: map[string]*unstructured.Unstructured{"graft-123-workers": {Object: map[string]any{}}}}
+	c := controller{resources: s, jobs: s, image: "worker:test"}
+	if err := c.reconcile(t.Context(), m); err == nil || s.created != 0 || s.updates != 0 || len(s.jobs) != 1 {
+		t.Fatalf("foreign Job changed migration: %v", err)
 	}
 }
