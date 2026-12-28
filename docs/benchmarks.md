@@ -219,3 +219,16 @@ For the throughput test, we generated one million inserts into `bench.orders`. F
 These timings exclude parsing, file transfer and comparison. All runs produced one million distinct IDs and a quantity sum of 500,000,500,000. A full join of the first pair found zero differences. Generating the grouped script took 1.33 seconds in one run and peaked at 21.5 MiB resident memory.
 
 Graft groups up to 1,000 adjacent inserts with matching columns. It starts a new batch when another row would push the combined value lists over 1 MiB. A large individual row stays intact. A schema change, update, delete or different insert shape ends the batch. Interleaved workloads may see much smaller gains.
+
+### Nested updates
+
+We captured 108 updates from a MongoDB 8 replica set. After each update, we compared the PostgreSQL 16 row with the document read from MongoDB. All 108 matched, including edits inside arrays, sparse writes and nested field removals.
+
+For a separate test, we inserted an array containing 0 through 19,999, changed index 10,000 to -1 and set index 20,001 to 30. We checked all 20,002 positions, including the null at index 20,000.
+
+| PostgreSQL replay on Apple M5 | Three runs (ms) | Median (ms) |
+|---|---:|---:|
+| Read each index separately (`6d7d99e`) | 1,469 / 1,394 / 1,347 | 1,394 |
+| Read the array once | 58 / 66 / 63 | 63 |
+
+Each run includes starting psql, creating the table, inserting the row, applying the update, reading the result and rolling back. It excludes script generation. PostgreSQL still rewrites the array, so the cost depends on its size.

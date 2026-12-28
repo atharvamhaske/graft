@@ -74,16 +74,18 @@ Run against a disposable database first. Each namespace becomes a schema and tab
 
 ```json
 [
-  {"ns":"shop.orders","op":"i","o":{"_id":1,"paid":false,"qty":3}},
-  {"ns":"shop.orders","op":"u","o2":{"_id":1},"o":{"$v":2,"diff":{"u":{"paid":true},"d":{"qty":false}}}},
+  {"ns":"shop.orders","op":"i","o":{"_id":1,"paid":false,"qty":3,"items":[{"sku":"a","units":1}]}},
+  {"ns":"shop.orders","op":"u","o2":{"_id":1},"o":{"$v":2,"diff":{"u":{"paid":true},"d":{"qty":false},"sitems":{"a":true,"s0":{"u":{"units":4}}}}}},
   {"ns":"shop.orders","op":"i","o":{"_id":2,"paid":false}},
   {"ns":"shop.orders","op":"d","o":{"_id":2}}
 ]
 ```
 
-The example leaves order 1 with `paid=true` and `qty=NULL`. Each namespace must start with an insert. The parser adds columns as fields appear, preserves case and keeps numbers as PostgreSQL `numeric`. Strings become `text` and booleans become `boolean`. Arrays, objects and columns first seen as null use `jsonb`. Missing and unset fields become SQL NULL.
+The example leaves order 1 with `paid=true` and `qty=NULL`. The first item now has four units and still has SKU `a`. Each namespace must start with an insert. The parser adds columns as fields appear, preserves case and keeps numbers as PostgreSQL `numeric`. Strings become `text` and booleans become `boolean`. Arrays, objects and columns first seen as null use `jsonb`. Missing and unset fields become SQL NULL.
 
-Updates accept top-level version 2 diff groups `i`, `u` and `d`. Update and delete selectors must identify one row by `_id`. A duplicate ID or missing row aborts the transaction. Nested diffs, replacement updates, incompatible scalar types and command events stop generation. This mode has no restart checkpoint. Keep the original file.
+Version 2 updates use `i` to insert fields, `u` to set them and `d` to remove them. In the example, `sitems` opens the items array and `s0` changes the object at index zero. Within JSON, removing a key differs from setting it to null. An array update can replace an element (`u0`), shorten the array (`l`) or extend it with nulls between positions.
+
+Updates and deletes must select one row by `_id`. A duplicate ID, missing row or incompatible nested parent aborts the transaction. Replacement updates, incompatible scalar types and command events stop script generation. Keep the original file. Replay has no restart checkpoint.
 
 ## S3 snapshots
 
