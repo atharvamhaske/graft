@@ -101,7 +101,7 @@ go run . --restore-s3 s3://my-bucket/shop/orders/run-001 orders_snapshot custome
 
 Keep writes paused until staging succeeds. Graft reads in ID order, which can require an expensive sort on FerretDB 1.24. It uploads up to four chunks at once. Each chunk ends with a SHA-256 digest of its BSON documents. Graft aims for 8 MiB per chunk and accepts individual documents up to 16 MiB.
 
-The final manifest records the row and chunk counts and a hash of all chunk digests in order. A retry scans the source again. It reuses identical chunks and stops if a chunk changed.
+The final manifest records the row and chunk counts and a hash of all chunk digests in order. A retry scans the source again and compares existing chunks byte for byte. After the first missing chunk, Graft skips the [extra read before each upload](benchmarks.md#s3-staging-requests). Every upload still uses `If-None-Match: *`. If another writer already created a chunk, Graft reads it and accepts only identical bytes. A mismatch stops the run. Choose a new prefix if the source changed.
 
 Restore uses one PostgreSQL writer and creates an ordinary table by default. The writer commits each chunk and its checkpoint together in order. Rerun the same command to resume. Graft reads the full snapshot again and checks the ordered digest, BSON, JSON, mapped values and row count. A completed restore verifies the published table on retry.
 

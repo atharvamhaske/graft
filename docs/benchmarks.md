@@ -184,6 +184,23 @@ These are Apple M5 medians from three runs at `94af222` and `93c35ed`. Allocated
 
 For a real round trip, set the FerretDB and destination test URLs above. Set `GRAFT_TEST_S3_URI` to a disposable S3 prefix with read and write access. Run `go test -count=1 -v -run '^TestSnapshot(RoundTrip|ChunkBoundaries)$'`. The tests leave objects under unique prefixes. Use a bucket lifecycle rule to expire them.
 
+## S3 staging requests
+
+We staged 96,000 orders from FerretDB 1.24 to SeaweedFS on an Apple M5. Each fresh prefix received 13 chunks of BSON and one manifest. A local Go proxy counted requests and optionally delayed each GET and PUT by 150 ms. Each row shows three runs with alternating builds.
+
+| Delay per request | Build | GETs per run | PUTs per run | Median staging time |
+|---|---|---:|---:|---:|
+| None | `fce3af2` | 13 | 14 | 4.746 s |
+| None | `07de965` | 1 | 14 | 4.502 s |
+| 150 ms | `fce3af2` | 13 | 14 | 5.414 s |
+| 150 ms | `07de965` | 2 | 14 | 5.022 s |
+
+Up to four readers can check for existing chunks before the first missing key returns. Further uploads use conditional writes. The time ranges overlapped, so the clearest gain was fewer requests.
+
+All 12 runs produced the same ordered digest. We staged one prefix again, restored it and compared every ID, BSON document, JSON value and mapped quantity with the previous build's restore. All rows matched. In a separate run, we placed different bytes at chunk 12 in an otherwise empty prefix. Graft refused the conflict, preserved the object and wrote no manifest.
+
+Run `go test -race -run '^TestSnapshotUploadAfterGap$' .` to check the request sequence with a local HTTP server.
+
 ## Verified S3 restore
 
 Set `GRAFT_BENCH_S3_URI` to an existing [staged snapshot](migrations.md#s3-snapshots) and `GRAFT_TEST_DATABASE_URL` to a disposable PostgreSQL database. The benchmark reads the snapshot twice, verifies the destination and publishes it. It drops its generated table and removes the receipt outside the timer.
