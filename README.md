@@ -50,7 +50,7 @@ Run `go run ./cmd/dashboard` from the repository root. The default address is [h
 
 | Method | Path | Result |
 |---|---|---|
-| GET | [`/`](docs/dashboard.md#dashboard-views) | Overview, Migrations, Snapshots and Retries share one URL. |
+| GET | [`/`](docs/dashboard.md#dashboard-views) | Overview, Migrations, Snapshots, [Recovery](docs/dashboard.md#recover-data) and Retries share one URL. |
 | GET | [`/api/overview`](docs/dashboard.md#read-migration-status) | JSON with the context, namespace, migrations, Job times and pod attempts. Check `Error` even on HTTP 200. |
 | POST | [`/launch`](docs/dashboard.md#launch-a-sample) | Apply the `orders` or `jsonplaceholder` sample. Redirects to `/?applied=1`. |
 | POST | [`/restore`](docs/dashboard.md#restore-a-snapshot) | Request a new table from a completed S3 stage. Redirects to `/?restored=1`. |

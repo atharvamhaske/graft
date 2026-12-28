@@ -45,8 +45,8 @@ function Status({ run }: { run: Run }) {
 
 type RestoreProps = { run: Run; allowRestore: boolean; onRestored: (table: string) => void }
 
-function Restore({ run, allowRestore, onRestored }: RestoreProps) {
-  const [expanded, setExpanded] = useState(false)
+export function Restore({ run, allowRestore, onRestored, cancel }: RestoreProps & { cancel?: () => void }) {
+  const [expanded, setExpanded] = useState(!!cancel)
   const [table, setTable] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
@@ -79,7 +79,7 @@ function Restore({ run, allowRestore, onRestored }: RestoreProps) {
       onSubmit={submit}
       className="mt-5 space-y-3 rounded-xl border border-line bg-canvas p-4 motion-safe:animate-enter"
     >
-      <h3 className="font-semibold">Restore from S3</h3>
+      {!cancel && <h3 className="font-semibold">Restore from S3</h3>}
       <p className="text-sm text-muted">
         Copy <strong className="break-all font-medium text-ink">{snapshot.Name}</strong> into a new PostgreSQL
         table with ID, BSON and JSON columns. Existing tables stay untouched.
@@ -113,6 +113,7 @@ function Restore({ run, allowRestore, onRestored }: RestoreProps) {
           disabled={sending}
           className={button({ tone: 'ghost' })}
           onClick={() => {
+            if (cancel) return cancel()
             setExpanded(false)
             setError('')
           }}

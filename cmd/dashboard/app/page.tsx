@@ -3,9 +3,11 @@
 import { useEffect, useState } from 'react'
 import {
   ArrowUpRight,
+  ArchiveRestore,
   BookOpen,
   Boxes,
   CheckCheck,
+  CircleAlert,
   ChevronRight,
   Database,
   PackageOpen,
@@ -23,43 +25,70 @@ import {
 } from 'lucide-react'
 import { Charts } from './charts'
 import { Overview, Run, duration, elapsed } from './model'
-import { Details, Runs } from './runs'
+import { Recovery } from './recovery'
+import { Details, Runs, Restore } from './runs'
 import { Dialog, Select, button, cn } from './ui'
 
 const views = [
   ['Overview', Layers],
   ['Migrations', PackageOpen],
   ['Snapshots', Archive],
+  ['Recovery', ArchiveRestore],
   ['Retries', History],
 ] as const
 type View = (typeof views)[number][0]
 const docs = 'https://github.com/atharvamhaske/graft'
 
-function Metrics({ runs }: { runs: Run[] }) {
+function Metrics({ runs, filter }: { runs: Run[]; filter: (phase: string) => void }) {
   const times = runs
     .map(duration)
     .filter((t): t is number => t !== null)
     .sort((a, b) => a - b)
   const mid = Math.floor(times.length / 2)
   const median = times.length ? (times[mid] + times[(times.length - 1) >> 1]) / 2 : null
-  const stats: [string, number | string, LucideIcon][] = [
-    ['Total migrations', runs.length, Boxes],
-    ['Running', runs.filter((r) => r.Phase === 'Running').length, Activity],
-    ['Succeeded', runs.filter((r) => r.Phase === 'Succeeded').length, CheckCheck],
-    ['Median duration', elapsed(median), Timer],
+  const stats: [string, number, LucideIcon, string][] = [
+    ['Total migrations', runs.length, Boxes, 'text-accent'],
+    ['Running', runs.filter((r) => r.Phase === 'Running').length, Activity, 'text-blue-600'],
+    ['Succeeded', runs.filter((r) => r.Phase === 'Succeeded').length, CheckCheck, 'text-emerald-700'],
+    ['Failed', runs.filter((r) => r.Phase === 'Failed').length, CircleAlert, 'text-red-700'],
   ]
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-3">
-      {stats.map(([label, value, Icon]) => (
-        <div key={label} className="rounded-xl bg-canvas px-3 py-4 sm:px-5 lg:px-4 xl:px-5">
-          <p className="flex items-center gap-2 text-sm font-medium text-muted max-[380px]:min-h-10">
-            <Icon className="shrink-0 max-[380px]:hidden" size={17} strokeWidth={1.7} />
-            {label}
-          </p>
-          <p className="mt-2 text-[32px] font-semibold leading-9 tracking-[-.04em] tabular-nums">{value}</p>
-        </div>
-      ))}
-    </div>
+    <section aria-label="Migration status">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {stats.map(([label, value, Icon, color]) => (
+          <button
+            key={label}
+            onClick={() => filter(label === 'Total migrations' ? 'All statuses' : label)}
+            className="group rounded-xl border border-line bg-paper p-4 text-left shadow-control hover:border-indigo-200 hover:bg-indigo-50/30 motion-safe:transition-[background-color,border-color,transform] motion-safe:duration-150 motion-safe:ease-snap motion-safe:active:scale-[.985]"
+          >
+            <span className="flex items-center justify-between gap-1 text-sm font-medium text-muted">
+              {label}
+              <ArrowUpRight
+                size={15}
+                className="hidden text-zinc-400 group-hover:text-accent sm:block motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5 motion-safe:group-hover:translate-x-0.5"
+              />
+            </span>
+            <span className="mt-2 flex items-center gap-2.5 text-[30px] font-semibold leading-9 tracking-tight tabular-nums">
+              <Icon size={20} strokeWidth={1.8} className={cn(value ? color : 'text-zinc-400')} />
+              {value}
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-muted">
+        <span className="flex items-center gap-1.5">
+          <Timer size={15} />
+          Median duration <span className="font-medium tabular-nums text-ink">{elapsed(median)}</span>
+        </span>
+        <button onClick={() => filter('Pending')} className="flex items-center gap-1.5 hover:text-accent">
+          Pending{' '}
+          <span className="font-medium tabular-nums text-ink">
+            {runs.filter((r) => r.Phase === 'Pending').length}
+          </span>
+          <ChevronRight size={13} />
+        </button>
+      </div>
+    </section>
   )
 }
 
@@ -74,6 +103,7 @@ export default function Page() {
   const [mobile, setMobile] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [selected, setSelected] = useState('')
+  const [review, setReview] = useState<Run>()
   const [launch, setLaunch] = useState(false)
   const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
@@ -140,10 +170,19 @@ export default function Page() {
     setKind('All paths')
     window.scrollTo(0, 0)
   }
+  const restored = (table: string) => {
+    setSelected('')
+    setReview(undefined)
+    navigate('Snapshots')
+    setQuery(table)
+    setNotice('Restore requested for ' + table + '. Follow its progress below.')
+    setRefresh((x) => x + 1)
+  }
   const descriptions = {
     Overview: 'Migration overview',
     Migrations: 'All migrations',
     Snapshots: 'S3 snapshots',
+    Recovery: 'Snapshot recovery',
     Retries: 'Runs with failed pods',
   }
   const sidebar = (
@@ -269,10 +308,7 @@ export default function Page() {
               {busy ? 'Updating…' : updated && 'Updated ' + updated}
             </span>
             <button
-              className={cn(
-                button({ size: 'icon' }),
-                'rounded-r-none border-r-0 enabled:active:scale-100',
-              )}
+              className={cn(button({ size: 'icon' }), 'rounded-r-none border-r-0 enabled:active:scale-100')}
               title="Refresh status"
               aria-label="Refresh status"
               disabled={busy}
@@ -306,14 +342,28 @@ export default function Page() {
                 </p>
               )}
             </div>
-            <button className={button({ tone: 'solid' })} onClick={() => setLaunch(true)}>
-              <Play
-                className="motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover:translate-x-0.5"
-                size={15}
-                fill="currentColor"
-              />
-              Run sample
-            </button>
+            {view !== 'Recovery' && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  className={button({ tone: view === 'Snapshots' ? 'solid' : 'border' })}
+                  onClick={() => navigate('Recovery')}
+                >
+                  <ArchiveRestore size={16} />
+                  Recover data
+                </button>
+                <button
+                  className={button({ tone: view === 'Snapshots' ? 'border' : 'solid' })}
+                  onClick={() => setLaunch(true)}
+                >
+                  <Play
+                    className="motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover:translate-x-0.5"
+                    size={15}
+                    fill="currentColor"
+                  />
+                  Run sample
+                </button>
+              </div>
+            )}
           </div>
           {notice && (
             <p
@@ -340,7 +390,13 @@ export default function Page() {
             <div className="space-y-3">
               {view === 'Overview' && (
                 <>
-                  <Metrics runs={runs} />
+                  <Metrics
+                    runs={runs}
+                    filter={(status) => {
+                      navigate('Migrations')
+                      setPhase(status)
+                    }}
+                  />
                   <Charts
                     runs={runs}
                     filter={(p) => {
@@ -355,29 +411,47 @@ export default function Page() {
                   Open a successful S3 stage to restore it into a new PostgreSQL table.
                 </p>
               )}
-              <Runs
-                title={view === 'Overview' ? 'Recent migrations' : 'Runs'}
-                runs={visible}
-                {...{ query, setQuery, phase, setPhase, kind, setKind }}
-                open={setSelected}
-                clear={() => navigate('Migrations')}
-              />
+              {view === 'Recovery' ? (
+                <Recovery runs={runs} stale={!!error} review={setReview} inspect={setSelected} />
+              ) : (
+                <Runs
+                  title={view === 'Overview' ? 'Recent migrations' : 'Runs'}
+                  runs={visible}
+                  {...{ query, setQuery, phase, setPhase, kind, setKind }}
+                  open={setSelected}
+                  clear={() => navigate('Migrations')}
+                />
+              )}
             </div>
           )}
         </main>
       </div>
+      {review && (
+        <Dialog title="Review restore" close={() => setReview(undefined)}>
+          <p className="break-all text-sm text-muted">
+            {data?.Context} / {data?.Namespace}
+          </p>
+          <p className="mt-2 break-all font-medium">
+            {review.Database}.{review.Collection}
+          </p>
+          <p className="mt-1 text-sm text-muted">
+            Stage completed {new Date(review.Finished).toISOString().slice(0, 19).replace('T', ' ')} UTC
+          </p>
+          {error && (
+            <p role="alert" className="mt-3 text-sm text-red-800">
+              Refresh failed. Close this window and refresh before restoring.
+            </p>
+          )}
+          <Restore
+            run={review}
+            cancel={() => setReview(undefined)}
+            allowRestore={!error && runs.some((r) => r.UID === review.UID && r.Phase === 'Succeeded')}
+            onRestored={restored}
+          />
+        </Dialog>
+      )}
       {details && (
-        <Details
-          run={details}
-          allowRestore={!error}
-          onRestored={(table) => {
-            setSelected('')
-            navigate('Snapshots')
-            setNotice('Restore requested for ' + table + '. Follow its progress below.')
-            setRefresh((x) => x + 1)
-          }}
-          close={() => setSelected('')}
-        />
+        <Details run={details} allowRestore={!error} onRestored={restored} close={() => setSelected('')} />
       )}
       {launch && (
         <Dialog title="Run a sample" close={() => setLaunch(false)}>

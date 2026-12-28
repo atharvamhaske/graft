@@ -12,14 +12,21 @@ These flags show the defaults. Open [127.0.0.1:8080](http://127.0.0.1:8080/). Th
 
 `GET /` opens the dashboard.
 
-The embedded Next.js app has four views at the same URL. Reloading opens Overview.
+The embedded Next.js app has five views at the same URL. Reloading opens Overview.
 
 | View | What you can do |
 |---|---|
-| Overview | Switch between duration and pod counts. Select a transfer path to filter runs. |
+| Overview | Select a status or transfer path to filter migrations. Switch between duration and pod counts. |
 | Migrations | Press `/` to search. Open a row to inspect columns, Jobs and pod attempts. |
 | Snapshots | Inspect S3 stages and restores. Start a restore from a successful stage. |
+| Recovery | Choose a collection, filter completed snapshots by UTC time and review a restore. |
 | Retries | Find runs with failed pod attempts, including runs that later succeeded. |
+
+### Recover data
+
+Open Recovery, choose a source collection and optionally enter a UTC cutoff. Graft initially selects the latest matching stage. Select a different snapshot to see its restore history. Choose Review restore, verify the cluster, namespace and snapshot, then enter a new table name. Start restore opens Snapshots filtered to the new table.
+
+The cutoff uses the Kubernetes Job finish time. It cannot reconstruct intermediate writes or guarantee that an S3 object still exists. PostgreSQL point-in-time recovery (PITR) requires a base backup and archived WAL. This view restores whole Graft snapshots only.
 
 ### Static files
 

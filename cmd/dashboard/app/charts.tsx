@@ -83,7 +83,7 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
                   tick={{ fill: '#57575f' }}
                 />
                 <YAxis
-                  width={50}
+                  width={times ? 72 : 40}
                   axisLine={false}
                   tickLine={false}
                   tickMargin={8}
