@@ -51,6 +51,16 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			return 0, 0, fmt.Errorf("GRAFT_BATCH_ROWS must be a positive integer")
 		}
 	}
+	workers := 1
+	if value, ok := os.LookupEnv("GRAFT_WORKERS"); ok {
+		workers, err = strconv.Atoi(value)
+		if err != nil || workers < 1 || workers > 32 {
+			return 0, 0, fmt.Errorf("GRAFT_WORKERS must be between 1 and 32")
+		}
+		if workers > 1 && batch == 0 {
+			return 0, 0, fmt.Errorf("parallel copy requires GRAFT_BATCH_ROWS")
+		}
+	}
 	liveURL := os.Getenv("GRAFT_SOURCE_PG")
 	clientOptions := options.Client().ApplyURI(os.Getenv("FERRETDB_URI"))
 	if liveURL != "" && (clientOptions.Auth == nil || clientOptions.Auth.Username == "") {
@@ -96,6 +106,9 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		parts := append([]string{os.Getenv("FERRETDB_URI"), db, collection}, specs...)
 		if liveURL != "" {
 			parts = append(parts, "live", liveURL, os.Getenv("DATABASE_URL"), name)
+		}
+		if workers > 1 {
+			parts = append(parts, "workers", strconv.Itoa(workers))
 		}
 		signature := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 		if liveURL != "" {
@@ -146,13 +159,22 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			}
 		}()
 	}
-	cursor, err := coll.Find(ctx, filter, find)
-	if err != nil {
-		return 0, 0, err
-	}
-	defer cursor.Close(context.Background())
-	encoder := newRowEncoder()
+	plan := copyPlan{coll: coll, table: table, fields: fields, cols: cols, batch: batch}
 	var count, size int64
+	var scan batchScan
+	if workers > 1 {
+		count, size, err = plan.parallel(ctx, conn, name, workers, expected, copied)
+		if err != nil {
+			return 0, 0, err
+		}
+	} else {
+		cursor, err := coll.Find(ctx, filter, find)
+		if err != nil {
+			return 0, 0, err
+		}
+		defer cursor.Close(context.Background())
+		scan = batchScan{cursor: cursor, encoder: newRowEncoder(), kind: idKind}
+	}
 	done := false
 	for !done {
 		err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
@@ -161,43 +183,16 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 					return err
 				}
 			}
-			var rowsRead int64
 			var key []byte
-			rows := pgx.CopyFromFunc(func() ([]any, error) {
-				if batch > 0 && rowsRead == batch {
-					return nil, nil
-				}
-				if !cursor.Next(ctx) {
-					done = true
-					return nil, cursor.Err()
-				}
-				raw := cursor.Current
-				row, err := encoder.documentRow(raw, cols...)
+			done = true
+			if workers == 1 {
+				n, last, err := scan.copy(ctx, tx, plan)
 				if err != nil {
-					return nil, err
+					return err
 				}
-				if batch > 0 {
-					key = row[0].([]byte)
-					idType := bson.Type(key[0])
-					switch idType {
-					case bson.TypeObjectID, bson.TypeInt32, bson.TypeInt64, bson.TypeString:
-					default:
-						return nil, fmt.Errorf("unsupported resumable _id type %s", idType)
-					}
-					if idKind != 0 && idType != idKind {
-						return nil, fmt.Errorf("resumable copy requires a single _id type")
-					}
-					idKind = idType
-				}
-				rowsRead++
-				size += int64(len(raw))
-				return row, nil
-			})
-			n, err := tx.CopyFrom(ctx, table, fields, rows)
-			if err != nil {
-				return err
+				count += n
+				size, key, done = scan.size, last, scan.done
 			}
-			count += n
 			if changes != nil && done {
 				if err := changes.reconcile(ctx, tx, table, coll, fields, cols); err != nil {
 					return err
@@ -353,7 +348,7 @@ func checkpoint(ctx context.Context, conn *pgx.Conn, name, schema string, signat
 		if err != nil {
 			return err
 		}
-		if !locked || name == "graft_checkpoints" || name == "graft_completions" {
+		if !locked || name == "graft_checkpoints" || name == "graft_completions" || name == "graft_ranges" {
 			return fmt.Errorf("target %q already exists or is busy", name)
 		}
 		_, err = tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS public.graft_completions (
@@ -527,4 +522,49 @@ func publish(ctx context.Context, tx pgx.Tx, table pgx.Identifier, name string, 
 		return fmt.Errorf("missing publication checkpoint for %q", name)
 	}
 	return err
+}
+
+type batchScan struct {
+	cursor  *mongo.Cursor
+	encoder *rowEncoder
+	kind    bson.Type
+	done    bool
+	size    int64
+}
+
+func (s *batchScan) copy(ctx context.Context, tx pgx.Tx, p copyPlan) (int64, []byte, error) {
+	var rowsRead int64
+	var key []byte
+	rows := pgx.CopyFromFunc(func() ([]any, error) {
+		if p.batch > 0 && rowsRead == p.batch {
+			return nil, nil
+		}
+		if !s.cursor.Next(ctx) {
+			s.done = true
+			return nil, s.cursor.Err()
+		}
+		raw := s.cursor.Current
+		row, err := s.encoder.documentRow(raw, p.cols...)
+		if err != nil {
+			return nil, err
+		}
+		if p.batch > 0 {
+			key = row[0].([]byte)
+			idType := bson.Type(key[0])
+			switch idType {
+			case bson.TypeObjectID, bson.TypeInt32, bson.TypeInt64, bson.TypeString:
+			default:
+				return nil, fmt.Errorf("unsupported resumable _id type %s", idType)
+			}
+			if s.kind != 0 && idType != s.kind {
+				return nil, fmt.Errorf("resumable copy requires a single _id type")
+			}
+			s.kind = idType
+		}
+		rowsRead++
+		s.size += int64(len(raw))
+		return row, nil
+	})
+	n, err := tx.CopyFrom(ctx, p.table, p.fields, rows)
+	return n, key, err
 }
