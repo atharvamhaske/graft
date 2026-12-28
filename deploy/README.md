@@ -1,5 +1,7 @@
 # Run a Graft Job on kind
 
+For managed migrations, [install the operator with Helm](../docs/helm.md).
+
 From the repository root, build for the local machine's architecture. The build needs Go, Docker and Buildx. Use a new kubeconfig path for the local cluster.
 
 ```sh

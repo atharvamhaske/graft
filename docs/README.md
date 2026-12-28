@@ -1,5 +1,7 @@
 # Graft documentation
 
+[Install the operator with Helm](helm.md) on an existing cluster.
+
 Graft copies a FerretDB collection into a new PostgreSQL table. Each row keeps the original BSON and a JSON copy. You can turn selected fields into SQL columns.
 
 ## First migration

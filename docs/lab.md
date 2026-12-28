@@ -1,5 +1,7 @@
 # Local Kubernetes lab
 
+Tilt installs its own operator. For an existing cluster, see [Helm installation](helm.md).
+
 ## Quick start with Tilt
 
 Install Go, Docker with Buildx, kind, kubectl, OpenSSL and Tilt. Run these commands from the repository root in a dedicated lab. Replacing a database pod erases its data.

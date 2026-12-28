@@ -16,6 +16,8 @@ Keep database traffic private and use verified TLS. Measure cross-zone throughpu
 
 ## Install the operator
 
+[Install with Helm](helm.md) or use the raw manifests below. Choose one method per namespace.
+
 Ask a cluster administrator to review the cluster-wide CRD. Build and publish both images from the same revision. Set `OPERATOR_IMAGE` and `WORKER_IMAGE` to their immutable registry references. Set `CTX` to your kubeconfig context. Run these commands from the repository root. They create a new `graft` namespace.
 
 ```sh
