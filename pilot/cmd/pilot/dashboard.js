@@ -1,4 +1,30 @@
+let showShare = false
+let selectedPhase = ''
+function renderTiming() {
+  const bars = [...document.querySelectorAll('#bars button')]
+  if (!bars.length) return
+  const total = bars.reduce((sum, bar) => sum + Number(bar.dataset.ms), 0)
+  const units = document.querySelector('#units')
+  units.textContent = showShare ? 'Show time' : 'Show share'
+  units.setAttribute('aria-pressed', String(showShare))
+  const selected = bars.find(bar => bar.dataset.name === selectedPhase) ||
+    bars.reduce((a,b) => Number(a.dataset.ms) >= Number(b.dataset.ms) ? a : b)
+  for (const bar of bars) {
+    const ms = Number(bar.dataset.ms)
+    const fraction = total ? ms / total : 0
+    bar.querySelector('progress').value = fraction
+    const time = (ms / 1000).toFixed(3) + ' s'
+    const share = (fraction * 100).toFixed(1) + '%'
+    bar.querySelector('span').textContent = showShare ? share : time
+    bar.setAttribute('aria-pressed', String(bar === selected))
+    if (bar === selected) {
+      document.querySelector('#timing-detail').textContent =
+        (total / 1000).toFixed(3) + ' s measured · ' + bar.dataset.name + ' took ' + time + ' (' + share + ')'
+    }
+  }
+}
 function syncView() {
+  renderTiming()
   const proof = location.hash === '#evidence'
   document.querySelector('#proof')?.setAttribute('aria-pressed', String(proof))
   document.querySelector('#overview')?.setAttribute('aria-pressed', String(!proof))
@@ -29,6 +55,7 @@ async function refresh() {
       next.querySelector('#audit').replaceWith(audit)
     }
     const focus = document.activeElement.id
+    if (current.dataset.run !== next.dataset.run) selectedPhase = ''
     current.replaceWith(next)
     syncView()
     if (focus) document.getElementById(focus)?.focus({preventScroll:true})
@@ -90,7 +117,19 @@ document.addEventListener('click', async e => {
   const button = e.target.closest('button')
   if (!button) return
   try {
+    if (button.closest('#bars')) {
+      selectedPhase = button.dataset.name
+      renderTiming()
+      const detail = document.getElementById(button.getAttribute('aria-controls'))
+      detail.open = true
+      detail.scrollIntoView({block:'nearest'})
+      return
+    }
     switch (button.id) {
+      case 'units':
+        showShare = !showShare
+        renderTiming()
+        break
       case 'verify-zip':
       case 'alter-zip':
         await checkArchive(button)

@@ -74,3 +74,19 @@ func TestPublicHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestRunMetrics(t *testing.T) {
+	dir := t.TempDir()
+	data := `{"run_id":"one","state":"verified","events":[{"phase":"restore","elapsed_ms":4061}],"calls":[{"status":200,"elapsed_ms":484,"path":"private"},{"status":403,"elapsed_ms":16}]}`
+	if err := os.WriteFile(filepath.Join(dir, "one.json"), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h := handler(dir, nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/metrics?run=one", nil))
+	for _, line := range []string{`pilot_phase_duration_seconds{phase="restore"} 4.061`, "pilot_gateway_requests 2", "pilot_gateway_errors 1", "pilot_gateway_duration_seconds 0.500"} {
+		if !strings.Contains(w.Body.String(), line) || strings.Contains(w.Body.String(), "private") {
+			t.Fatal(w.Body.String())
+		}
+	}
+}

@@ -70,6 +70,22 @@ main:has(#proof[aria-pressed=true]) .grid .row code{color:#303340}
 #audit-result:not(:empty){animation:reveal .18s ease-out}
 @keyframes reveal{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 }
+#timing{padding:20px 24px}
+#timing .line{margin-bottom:14px}
+#timing h2{margin:0}
+#timing button{font-size:13px;padding:6px 12px}
+#timing button[aria-pressed=true]{background:#eeecff;color:#4136c4;border-color:#cac6ff}
+#bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+#bars button{display:grid;text-align:left;gap:9px;padding:12px;min-width:0;text-transform:capitalize}
+#bars span{font-size:20px;font-weight:600;letter-spacing:-.04em;font-variant-numeric:tabular-nums;text-transform:none}
+#bars progress{width:100%;height:7px;border:0;border-radius:4px;background:#eeeff6;overflow:hidden}
+#bars progress::-webkit-progress-bar{background:#eeeff6}
+#bars progress::-webkit-progress-value{background:#6257dc;border-radius:4px}
+#bars progress::-moz-progress-bar{background:#6257dc}
+#bars button[data-name=fault] progress::-webkit-progress-value{background:#bd5366}
+#timing output{display:block;color:#555968;font-size:14px;margin-top:14px}
+main:has(#proof[aria-pressed=true]) #timing{display:none}
+@media(max-width:540px){#timing{padding:16px}#bars{grid-template-columns:1fr}#bars button{grid-template-columns:80px 1fr 72px;align-items:center}#bars span{font-size:15px;text-align:right}}
 </style></head>
 <body><header><nav><strong><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path fill="#5549ed" d="M1 7 14 0 27 7 14 14ZM1 11 14 18 27 11V15L14 22 1 15ZM1 18 14 25 27 18V21L14 28 1 21Z"/></svg>Graft Pilot</strong><button id="pause" aria-pressed="false">Pause updates</button></nav></header>
 <div id="notice" role="status"></div>
@@ -94,6 +110,12 @@ main:has(#proof[aria-pressed=true]) .grid .row code{color:#303340}
 </div>
 {{end}}{{end}}
 <div class="views" role="group" aria-label="Rehearsal view"><button id="overview" aria-pressed="true">Overview</button><button id="proof" aria-pressed="false">Zero-key proof</button></div>
+{{if .Events}}
+<article id="timing" aria-label="Phase durations">
+<div class="line"><h2>Time by phase</h2><div class="line"><a href="/metrics?run={{.ID}}">Metrics ↗</a><button id="units" aria-pressed="false">Show share</button></div></div>
+<div id="bars">{{range .Events}}<button type="button" id="bar-{{.Phase}}" data-name="{{.Phase}}" data-ms="{{.Millis}}" aria-controls="phase-{{.Phase}}">{{.Phase}}<progress value="0" max="1" aria-hidden="true"></progress><span>{{.Millis}} ms</span></button>{{end}}</div>
+<output id="timing-detail" aria-live="polite"></output>
+</article>{{end}}
 <div class="grid"><article><h2>Recovery timeline</h2>
 {{range .Events}}
 <details id="phase-{{.Phase}}" {{if or .Diagnosis .Digest (eq .Phase "restore")}}open{{end}}>

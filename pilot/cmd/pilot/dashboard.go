@@ -101,7 +101,7 @@ func handler(dir string, runner *localRunner) http.Handler {
 		_ = json.NewEncoder(w).Encode(map[string]any{"scope": "dashboard process environment variable names only", "matches": matches(os.Environ())})
 	})
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, req *http.Request) {
-		if req.URL.Path != "/" && req.URL.Path != "/api/report" && req.URL.Path != "/api/audit" {
+		if req.URL.Path != "/metrics" && req.URL.Path != "/" && req.URL.Path != "/api/report" && req.URL.Path != "/api/audit" {
 			http.NotFound(w, req)
 			return
 		}
@@ -112,6 +112,10 @@ func handler(dir string, runner *localRunner) http.Handler {
 		}
 		if r.Selected != "" && r.ID == "" {
 			http.NotFound(w, req)
+			return
+		}
+		if req.URL.Path == "/metrics" {
+			writeMetrics(w, r.report)
 			return
 		}
 		r.Local = runner != nil
@@ -173,4 +177,27 @@ func serve(ctx context.Context) error {
 	}
 	<-done
 	return nil
+}
+
+// Metrics describe one report, so the values can decrease when the run changes.
+func writeMetrics(w http.ResponseWriter, r report) {
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	fmt.Fprintln(w, "# TYPE pilot_phase_duration_seconds gauge")
+	for _, e := range r.Events {
+		switch e.Phase {
+		case "checkpoint", "fork", "fault", "restore", "verify":
+			fmt.Fprintf(w, "pilot_phase_duration_seconds{phase=%q} %.3f\n", e.Phase, float64(e.Millis)/1000)
+		}
+	}
+	var failed int
+	var ms int64
+	for _, c := range r.Calls {
+		if c.Status < 200 || c.Status >= 300 {
+			failed++
+		}
+		ms += c.Millis
+	}
+	fmt.Fprintf(w, "# TYPE pilot_gateway_requests gauge\npilot_gateway_requests %d\n", len(r.Calls))
+	fmt.Fprintf(w, "# TYPE pilot_gateway_errors gauge\npilot_gateway_errors %d\n", failed)
+	fmt.Fprintf(w, "# TYPE pilot_gateway_duration_seconds gauge\npilot_gateway_duration_seconds %.3f\n", float64(ms)/1000)
 }
