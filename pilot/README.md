@@ -41,6 +41,8 @@ Open [127.0.0.1:8080](http://127.0.0.1:8080) and choose `Run local rehearsal`. O
 
 ## Verify an audit
 
+Choose `Verify ZIP` in the dashboard to compare the archive with the run report using SHA-256. Then choose `Change one byte`. The browser changes a copy in memory and shows its new digest. The stored ZIP stays intact. This checks file integrity. Use the steps below to check the signature.
+
 Download the ZIP from a verified run. Compare its SHA-256 with the value you recorded separately from the dashboard. Extract it into an empty directory and run these commands there with OpenSSL 3.
 
 ```sh

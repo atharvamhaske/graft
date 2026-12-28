@@ -42,6 +42,34 @@ details button{margin-bottom:14px}
 main:has(#proof[aria-pressed=true]) .grid article{display:none}
 main:has(#proof[aria-pressed=true]) .grid{display:block}
 main:has(#proof[aria-pressed=true]) .grid .row code{color:#303340}
+.verdict{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #e1e3eb;background:white;border-radius:16px;margin-top:22px;overflow:hidden}
+.verdict section{padding:20px 22px;min-width:0}
+.verdict section+section{border-left:1px solid #e7e8ef}
+.verdict strong{display:block;margin:4px 0;font-size:clamp(21px,2vw,26px);font-variant-numeric:tabular-nums}
+.verdict small{display:block;font-size:14px}
+.verdict section:last-child{background:linear-gradient(115deg,#fff,#f4f3ff)}
+.verdict b{font-weight:600}
+#audit{border:0;border-bottom:1px solid #eeeef2;margin-bottom:20px;padding-bottom:18px}
+#audit h2{margin-bottom:6px}
+#audit code{display:block;margin:4px 0 12px;font-size:12px}
+#audit .line{justify-content:flex-start;gap:8px}
+#verify-zip{background:#5145db;color:white;border-color:#463acb;box-shadow:inset 0 1px #ffffff40,0 2px 5px #5045cc30}
+#audit button:disabled{cursor:default}
+#audit-result{margin-top:12px;display:block;font-size:14px;overflow-wrap:anywhere}
+#audit-result:empty{display:none}
+#audit-result code{margin-bottom:0}
+@media(max-width:760px){
+.verdict{grid-template-columns:1fr}
+.verdict section{padding:13px 16px;display:grid;align-items:center;grid-template-columns:1fr auto;gap:3px 8px}
+.verdict section+section{border:0;border-top:1px solid #e7e8ef}
+.verdict strong{margin:0;grid-column:2;grid-row:1;font-size:18px}
+.verdict small:last-child{grid-column:1/-1}
+.verdict small{font-size:13px}
+}
+@media(prefers-reduced-motion:no-preference){
+#audit-result:not(:empty){animation:reveal .18s ease-out}
+@keyframes reveal{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+}
 </style></head>
 <body><header><nav><strong><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path fill="#5549ed" d="M1 7 14 0 27 7 14 14ZM1 11 14 18 27 11V15L14 22 1 15ZM1 18 14 25 27 18V21L14 28 1 21Z"/></svg>Graft Pilot</strong><button id="pause" aria-pressed="false">Pause updates</button></nav></header>
 <div id="notice" role="status"></div>
@@ -56,10 +84,19 @@ main:has(#proof[aria-pressed=true]) .grid .row code{color:#303340}
 <div class="line"><small>{{.Backend}} · {{.ID}}</small><time>{{.Started.Format "02 Jan 2006 · 15:04:05 UTC"}}</time></div>
 <div class="line"><h1>Migration rehearsal</h1><span class="status {{.State}}">{{.State}}</span></div>
 <p>FerretDB / orders → PostgreSQL / pilot_orders</p>
+{{$restore := 0}}{{$restored := false}}{{$rows := 0}}
+{{range .Events}}{{if eq .Phase "restore"}}{{$restore = .Millis}}{{$restored = true}}{{end}}{{if and (eq .Phase "verify") .Published .Digest $.BundleSHA}}{{$rows = .Rows}}{{end}}{{end}}
+{{range .Events}}{{if and .Diagnosis .Diff (not .Published)}}
+<div class="verdict" aria-label="What happened to the corrupted order">
+<section><small>Order {{.Diff.Order}} · quantity</small><strong class="fault">Blocked</strong><small>Source <b>{{.Diff.Source}}</b> · Staged <b>{{.Diff.Staged}}</b> · Never published</small></section>
+<section><small>{{if eq $.Backend "sprite"}}Sprite restore{{else}}Local volume restore{{end}}</small><strong>{{if $restored}}{{$restore}} ms{{else if eq $.State "failed"}}Stopped{{else}}Pending{{end}}</strong><small>{{if $restored}}Clean baseline restored{{else}}No completed restore{{end}}</small></section>
+<section><small>Clean retry</small><strong {{if $rows}}class="verified"{{end}}>{{if $rows}}{{$rows}} / {{.Rows}} rows{{else if eq $.State "failed"}}Unverified{{else}}Pending{{end}}</strong><small>{{if $rows}}BSON hashes matched · Published{{else}}Awaiting verified row hashes{{end}}</small></section>
+</div>
+{{end}}{{end}}
 <div class="views" role="group" aria-label="Rehearsal view"><button id="overview" aria-pressed="true">Overview</button><button id="proof" aria-pressed="false">Zero-key proof</button></div>
 <div class="grid"><article><h2>Recovery timeline</h2>
 {{range .Events}}
-<details id="phase-{{.Phase}}" {{if or .Diagnosis .Digest}}open{{end}}>
+<details id="phase-{{.Phase}}" {{if or .Diagnosis .Digest (eq .Phase "restore")}}open{{end}}>
 <summary id="toggle-{{.Phase}}"><time>{{.Millis}} ms</time>
 {{if eq .Phase "checkpoint"}}Save clean baseline{{else if eq .Phase "fork"}}Create disposable copy{{else if .Diagnosis}}Block corrupted order{{else if eq .Phase "restore"}}Restore baseline{{else}}Verify and publish{{end}}</summary>
 {{if .Sprite}}<code>{{.Sprite}} · {{.Checkpoint}}</code>{{end}}
@@ -69,11 +106,19 @@ main:has(#proof[aria-pressed=true]) .grid .row code{color:#303340}
 {{else if eq .Phase "fork"}}<p>The isolated copy receives the fault. The baseline stays untouched.</p>
 {{else}}<p>The disposable database returned to its clean checkpoint.</p>{{end}}
 </details>{{else}}<p>Waiting for the first checkpoint.</p>{{end}}
-{{if .BundleSHA}}<details id="audit" open><summary id="toggle-audit">Signed audit bundle</summary>
-<p><a href="/api/audit?run={{.ID}}" download="graft-{{.ID}}.zip">Download ZIP ↓</a> · Ed25519 signature and row hashes</p>
-<small>ZIP SHA-256</small><code>{{.BundleSHA}}</code></details>{{end}}
 </article>
-<aside><h2>Zero-key proof</h2>
+<aside>
+{{if .BundleSHA}}
+<section id="audit">
+<h2>Signed audit bundle</h2>
+<p>Check the ZIP in this browser, then test a one-byte change on a temporary copy.</p>
+<a id="download-zip" href="/api/audit?run={{.ID}}" download="graft-{{.ID}}.zip">Download signed ZIP ↓</a>
+<code id="expected-zip" aria-label="Expected ZIP SHA-256">{{.BundleSHA}}</code>
+<div class="line"><button id="verify-zip">Verify ZIP</button><button id="alter-zip" disabled>Change one byte</button></div>
+<output id="audit-result" aria-live="polite"></output>
+</section>
+{{end}}
+<h2>Zero-key proof</h2>
 <div class="count">{{.Matches}}</div><p>Credential-like variable names in the agent environment at startup. Values are never displayed. This check covers variable names only.</p>
 <button id="check">Check dashboard now</button><small role="status" id="env"></small>
 <details id="gateway" open><summary id="toggle-gateway">Sprite gateway ({{len .Calls}})</summary>
