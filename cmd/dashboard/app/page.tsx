@@ -1,0 +1,374 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import {
+  ArrowUpRight,
+  BookOpen,
+  Boxes,
+  CheckCheck,
+  ChevronRight,
+  Database,
+  FolderSync,
+  HardDrive,
+  History,
+  LayoutGrid,
+  LoaderCircle,
+  Menu,
+  PanelLeft,
+  Plus,
+  RefreshCw,
+  Server,
+  Timer,
+  X,
+  type LucideIcon,
+} from 'lucide-react'
+import { Charts } from './charts'
+import { Overview, Run, duration, elapsed } from './model'
+import { Details, Runs } from './runs'
+import { Dialog, Select, button, cn } from './ui'
+
+const views = [
+  ['Overview', LayoutGrid],
+  ['Migrations', FolderSync],
+  ['Snapshots', HardDrive],
+  ['Retries', History],
+] as const
+type View = (typeof views)[number][0]
+const docs = 'https://github.com/atharvamhaske/graft'
+
+function Metrics({ runs }: { runs: Run[] }) {
+  const times = runs
+    .map(duration)
+    .filter((t): t is number => t !== null)
+    .sort((a, b) => a - b)
+  const mid = Math.floor(times.length / 2)
+  const median = times.length ? (times[mid] + times[(times.length - 1) >> 1]) / 2 : null
+  const stats: [string, number | string, LucideIcon][] = [
+    ['Total migrations', runs.length, Boxes],
+    ['Running', runs.filter((r) => r.Phase === 'Running').length, LoaderCircle],
+    ['Succeeded', runs.filter((r) => r.Phase === 'Succeeded').length, CheckCheck],
+    ['Median duration', elapsed(median), Timer],
+  ]
+  return (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+      {stats.map(([label, value, Icon]) => (
+        <div
+          key={label}
+          className="relative flex items-center justify-between gap-2 overflow-hidden rounded-xl border border-line px-4 py-3.5 sm:px-5 lg:px-4 xl:px-5"
+        >
+          <div>
+            <p className="text-xs font-medium text-muted">{label}</p>
+            <p className="mt-1 text-[27px] font-semibold leading-9 tracking-[-.05em] tabular-nums">{value}</p>
+          </div>
+          <div className="hidden size-10 place-items-center rounded-xl border border-zinc-100 bg-zinc-50 text-zinc-500 sm:grid lg:hidden xl:grid">
+            <Icon size={21} strokeWidth={1.6} />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export default function Page() {
+  const [data, setData] = useState<Overview>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(true)
+  const [updated, setUpdated] = useState('')
+  const [interval, setIntervalValue] = useState('30s')
+  const [refresh, setRefresh] = useState(0)
+  const [view, setView] = useState<View>('Overview')
+  const [mobile, setMobile] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
+  const [selected, setSelected] = useState('')
+  const [launch, setLaunch] = useState(false)
+  const [notice, setNotice] = useState(false)
+  const [query, setQuery] = useState('')
+  const [phase, setPhase] = useState('All statuses')
+  const [kind, setKind] = useState('All paths')
+  useEffect(() => {
+    if (new URLSearchParams(location.search).has('applied')) {
+      setNotice(true)
+      history.replaceState(null, '', '/')
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobile(false)
+      if (
+        e.key === '/' &&
+        !document.querySelector('dialog[open]') &&
+        !(e.target instanceof HTMLInputElement)
+      ) {
+        e.preventDefault()
+        document.getElementById('search')?.focus()
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+  useEffect(() => {
+    const ctl = new AbortController()
+    let timer: number
+    async function load() {
+      setBusy(true)
+      try {
+        const response = await fetch('/api/overview', { signal: ctl.signal, cache: 'no-store' })
+        if (!response.ok) throw Error('Could not reach the Go server.')
+        const result: Overview = await response.json()
+        if (result.Error) throw Error(result.Error)
+        setData(result)
+        setUpdated(new Date().toLocaleTimeString([], { hour12: false }))
+        setError('')
+      } catch (e) {
+        if (!ctl.signal.aborted) setError(e instanceof Error ? e.message : 'Refresh failed')
+      } finally {
+        if (!ctl.signal.aborted) {
+          setBusy(false)
+          if (interval !== 'Off') timer = window.setTimeout(load, parseInt(interval) * 1000)
+        }
+      }
+    }
+    load()
+    return () => {
+      ctl.abort()
+      clearTimeout(timer)
+    }
+  }, [interval, refresh])
+
+  const runs = [...(data?.Migrations ?? [])].sort((a, b) => b.Created.localeCompare(a.Created))
+  const details = runs.find((r) => r.Name === selected)
+  const visible = runs.filter((r) =>
+    view === 'Snapshots' ? !!r.Snapshot : view === 'Retries' ? r.Failed > 0 : true,
+  )
+  const navigate = (target: View) => {
+    setView(target)
+    setMobile(false)
+    setQuery('')
+    setPhase('All statuses')
+    setKind('All paths')
+    window.scrollTo(0, 0)
+  }
+  const descriptions = {
+    Overview: 'Migration overview',
+    Migrations: 'All migrations',
+    Snapshots: 'S3 snapshots',
+    Retries: 'Runs with failed pods',
+  }
+  const sidebar = (
+    <div className="flex h-full flex-col bg-canvas">
+      <div className="flex h-16 items-center justify-between px-5">
+        <img width="89" height="28" src="/logo.svg" alt="Graft" />
+        <button
+          aria-label="Close navigation"
+          className={cn(button({ tone: 'ghost', size: 'icon' }), 'md:hidden')}
+          onClick={() => setMobile(false)}
+        >
+          <X size={17} />
+        </button>
+      </div>
+      <div className="mx-3.5 mb-7 mt-2 flex items-center gap-2.5 rounded-lg border border-line bg-white p-2.5 shadow-control">
+        <span className="grid size-8 shrink-0 place-items-center rounded-md bg-zinc-100">
+          <Server size={17} />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate font-medium" title={data?.Context}>
+            {data?.Context || 'Kubernetes'}
+          </p>
+          <p className="truncate text-xs text-muted">{data?.Namespace || 'Connecting'}</p>
+        </div>
+      </div>
+      <nav className="px-3">
+        <p className="mb-2 px-2.5 text-[11px] font-medium text-muted">Workspace</p>
+        {views.map(([label, Icon]) => (
+          <button
+            key={label}
+            onClick={() => navigate(label)}
+            aria-current={view === label ? 'page' : undefined}
+            className={cn(
+              'mb-1 flex h-9 w-full items-center gap-3 rounded-lg px-2.5 font-medium transition-colors duration-150 motion-reduce:transition-none',
+              view === label ? 'bg-zinc-200/65 text-ink' : 'text-zinc-600 hover:bg-zinc-100',
+            )}
+          >
+            <Icon size={16} strokeWidth={1.7} />
+            {label}
+            {label === 'Retries' && runs.some((r) => r.Failed > 0) && (
+              <span className="ml-auto rounded border border-line bg-white px-1.5 text-xs tabular-nums">
+                {runs.filter((r) => r.Failed > 0).length}
+              </span>
+            )}
+          </button>
+        ))}
+      </nav>
+      <div className="mt-5 px-3">
+        <p className="mb-2 px-2.5 text-[11px] font-medium text-muted">Resources</p>
+        {(
+          [
+            ['Documentation', BookOpen, docs + '#readme'],
+            ['Operator guide', Boxes, docs + '/tree/main/operator'],
+            ['Benchmarks', Timer, docs + '/blob/main/docs/benchmarks.md'],
+          ] as const
+        ).map(([label, Icon, url]) => (
+          <a
+            key={label}
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            className="flex h-9 items-center gap-3 rounded-lg px-2.5 text-zinc-600 hover:bg-zinc-100"
+          >
+            <Icon size={16} strokeWidth={1.7} />
+            {label}
+            <ArrowUpRight size={13} className="ml-auto text-zinc-400" />
+          </a>
+        ))}
+      </div>
+      <div className="mt-auto px-5 py-5">
+        <p className="flex items-center gap-2 border-t border-line pt-4 text-xs text-muted">
+          <span
+            className={cn(
+              'size-2 rounded-full',
+              error ? 'bg-red-600' : data ? 'bg-emerald-600' : 'bg-zinc-400',
+            )}
+          />
+          {error ? 'Refresh failed' : data ? 'Cluster connected' : 'Connecting…'}
+        </p>
+      </div>
+    </div>
+  )
+  return (
+    <div className="min-h-screen">
+      {mobile && (
+        <button
+          aria-label="Dismiss navigation"
+          onClick={() => setMobile(false)}
+          className="fixed inset-0 z-30 bg-black/25 md:hidden"
+        />
+      )}
+      <aside
+        className={cn(
+          'fixed inset-y-0 left-0 z-40 w-[218px] overflow-auto border-r border-line',
+          mobile ? 'block' : 'hidden',
+          collapsed ? 'md:hidden' : 'md:block',
+        )}
+      >
+        {sidebar}
+      </aside>
+      <div className={cn(!collapsed && 'md:ml-[218px]')}>
+        <header className="flex h-14 items-center gap-3 border-b border-line px-4 sm:px-7">
+          <button
+            aria-label="Toggle navigation"
+            onClick={() =>
+              window.matchMedia('(min-width:768px)').matches ? setCollapsed(!collapsed) : setMobile(!mobile)
+            }
+            className={cn(button({ tone: 'ghost', size: 'icon' }), '-ml-2')}
+          >
+            <Menu className="md:hidden" size={17} />
+            <PanelLeft className="hidden md:block" size={16} />
+          </button>
+          <span className="hidden h-4 w-px bg-line sm:block" />
+          <span className="hidden text-muted sm:inline">Workspace</span>
+          <ChevronRight className="hidden text-zinc-400 sm:block" size={14} />
+          <span className="font-medium">{view}</span>
+          <div className="ml-auto flex items-center gap-2">
+            <span className="mr-2 hidden text-xs tabular-nums text-muted sm:inline" aria-live="polite">
+              {busy ? 'Updating…' : updated && 'Updated ' + updated}
+            </span>
+            <button
+              className={button({ size: 'icon' })}
+              aria-label="Refresh status"
+              disabled={busy}
+              onClick={() => setRefresh((x) => x + 1)}
+            >
+              <RefreshCw size={14} className={cn(busy && 'motion-safe:animate-spin')} />
+            </button>
+            <Select
+              label="Automatic refresh"
+              items={['Off', '10s', '30s', '60s']}
+              value={interval}
+              set={setIntervalValue}
+            />
+          </div>
+        </header>
+        <main className="mx-auto max-w-[1600px] space-y-5 px-4 py-6 sm:px-7 lg:px-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-[23px] font-semibold tracking-[-.045em]">{descriptions[view]}</h1>
+            <button className={button({ tone: 'solid' })} onClick={() => setLaunch(true)}>
+              <Plus size={16} />
+              Run sample
+            </button>
+          </div>
+          {notice && (
+            <p role="status" className="flex items-center justify-between rounded-lg border border-line p-3">
+              Sample applied. Existing runs keep their results.
+              <button aria-label="Dismiss" onClick={() => setNotice(false)}>
+                <X size={16} />
+              </button>
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-900">
+              {error} {data && 'Showing the last successful refresh.'}
+            </p>
+          )}
+          {!data && !error && (
+            <p role="status" className="py-14 text-center text-muted">
+              Reading migrations from Kubernetes…
+            </p>
+          )}
+          {data && (
+            <>
+              {view === 'Overview' && (
+                <>
+                  <Metrics runs={runs} />
+                  <Charts
+                    runs={runs}
+                    filter={(p) => {
+                      navigate('Migrations')
+                      setKind(p)
+                    }}
+                  />
+                </>
+              )}
+              <Runs
+                title={view === 'Overview' ? 'Recent migrations' : 'Runs'}
+                runs={visible}
+                {...{ query, setQuery, phase, setPhase, kind, setKind }}
+                open={setSelected}
+                clear={() => navigate('Migrations')}
+              />
+            </>
+          )}
+        </main>
+      </div>
+      {details && <Details run={details} close={() => setSelected('')} />}
+      {launch && (
+        <Dialog title="Run a sample" close={() => setLaunch(false)}>
+          <p className="mb-4 text-muted">
+            Use the seeded Tilt cluster. Applying a completed sample keeps its existing tables.
+          </p>
+          <p className="mb-3 break-words font-mono text-xs">
+            {data?.Context} / {data?.Namespace}
+          </p>
+          <form action="/launch" method="post" className="grid gap-2">
+            {(
+              [
+                ['orders', 'Shop orders', '4 rows'],
+                ['jsonplaceholder', 'Users and todos', '210 rows'],
+              ] as const
+            ).map(([value, label, rows]) => (
+              <button
+                disabled={!data || !!error}
+                className="flex items-center gap-3 rounded-xl border border-line p-4 text-left hover:bg-canvas disabled:opacity-50"
+                key={value}
+                name="sample"
+                value={value}
+              >
+                <Database size={16} />
+                {label}
+                <span className="ml-auto text-xs text-muted">{rows}</span>
+                <ChevronRight size={14} />
+              </button>
+            ))}
+          </form>
+        </Dialog>
+      )}
+    </div>
+  )
+}
