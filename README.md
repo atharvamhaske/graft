@@ -40,7 +40,7 @@ With Tilt running, use the same kubeconfig to [run a sample](docs/lab.md#run-the
 | [FerretDB → SQL file](docs/migrations.md#export-a-postgresql-script) | Move a paused collection with a script you can inspect and load with `psql`. |
 | [Oplog JSON → SQL](docs/migrations.md#replay-an-oplog-file) | Replay an ordered JSON array of inserts, updates and deletes into new tables. |
 | [FerretDB → S3](docs/migrations.md#s3-snapshots) | Stage a snapshot while writes are paused. |
-| [S3 → PostgreSQL](docs/dashboard.md#restore-a-snapshot) | Restore a completed snapshot into a new table without connecting to FerretDB. |
+| [S3 → PostgreSQL](docs/migrations.md#s3-snapshots) | Restore to an ordinary or partitioned table from the CLI. The [dashboard](docs/dashboard.md#restore-a-snapshot) creates an ordinary table. |
 
 ### Copy options
 

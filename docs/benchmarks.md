@@ -203,6 +203,32 @@ The median improved by 7% in documents per second. The run times overlap. Measur
 
 We killed a restore process after 7,523 rows had committed. The target remained hidden. The retry resumed at chunk 1 and published 80,000 unique IDs with no checkpoint left. To test a missing middle chunk separately, set `GRAFT_TEST_S3_URI` to a disposable writable prefix and run `go test -v -count=1 -run '^TestRestoreMissingChunkResume$'` with the same test database.
 
+### Partitioned S3 restore
+
+Use partitions when a single PostgreSQL table would grow too large. The ordinary table was fastest for this local sample. Graft still uses one writer for the whole restore.
+
+On an Apple M5, we staged 250,000 orders from FerretDB 1.24 into two SeaweedFS objects plus a manifest. The orders contained 14 MB of BSON. Each timed CLI run created a fresh PostgreSQL 16.16 table, copied the data, verified every row and published the result. We alternated layouts and builds.
+
+| Destination | Three runs (s) | Median (s) | Verified docs/s |
+|---|---:|---:|---:|
+| Ordinary table | 1.307, 1.855, 1.286 | 1.307 | 191,278 |
+| 8 partitions | 1.575, 1.791, 1.817 | 1.791 | 139,587 |
+| 128 partitions | 3.134, 2.640, 2.004 | 2.640 | 94,697 |
+| 128 partitions before query change (`a39a483`) | 17.819, 13.558, 14.061 | 14.061 | 17,780 |
+
+The old query checked a batch of IDs against every partition. The new query lets PostgreSQL look up each ID in its own partition and skips just-in-time compilation during verification. Outside the timer, a full join against an ordinary restore from `fbd4d0b` found zero differences in IDs, BSON, JSON text or mapped quantities across all 12 runs.
+
+To repeat on disposable databases, set `FERRETDB_URI`, `DATABASE_URL` and the [S3 settings](migrations.md#s3-snapshots). Use a fresh bucket prefix and table names for each experiment.
+
+```sh
+go build -o ./graft .
+go run ./deploy/seed -bulk-orders 250000
+./graft --stage-s3 shop partorders "${GRAFT_BENCH_S3_URI:?}"
+for n in 1 8 128; do
+  time GRAFT_PARTITIONS=$n ./graft --restore-s3 "$GRAFT_BENCH_S3_URI" "orders_$n" qty:bigint
+done
+```
+
 ## Oplog SQL replay
 
 Run `go test -v -count=1 -run '^TestOplog' .` with `psql` installed and `GRAFT_TEST_DATABASE_URL` pointing to a disposable PostgreSQL database. The [CLI example](migrations.md#replay-an-oplog-file) covers inserts, updates, unsets and deletes.

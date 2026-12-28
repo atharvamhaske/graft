@@ -103,9 +103,15 @@ Keep writes paused until staging succeeds. Graft reads in ID order, which can re
 
 The final manifest records the row and chunk counts and a hash of all chunk digests in order. A retry scans the source again. It reuses identical chunks and stops if a chunk changed.
 
-Restore uses one PostgreSQL writer and an ordinary table. While PostgreSQL writes a chunk, Graft downloads and checks the next one. This can hold one extra chunk in memory. The writer commits each chunk and its checkpoint together in order. Rerun the same command to resume. Graft reads the full snapshot again and checks the ordered digest, BSON, JSON, mapped values and row count. A completed restore verifies the published table on retry.
+Restore uses one PostgreSQL writer and creates an ordinary table by default. While PostgreSQL writes a chunk, Graft downloads and checks the next one. This can hold one extra chunk in memory. The writer commits each chunk and its checkpoint together in order. Rerun the same command to resume. Graft reads the full snapshot again and checks the ordered digest, BSON, JSON, mapped values and row count. A completed restore verifies the published table on retry.
 
-The [operator](../operator/README.md#s3-snapshots) runs stage and restore as separate single-pod Jobs. Snapshots cannot use live capture or distributed workers.
+For a large destination, choose the [partition count](#partitioned-destination) when you restore. You can reuse the same snapshot for different tables. Keep the count fixed when retrying the same table. For restores started on older versions, leave `GRAFT_PARTITIONS` unset or set it to 1.
+
+```sh
+GRAFT_PARTITIONS=8 go run . --restore-s3 s3://my-bucket/shop/orders/run-001 orders_by_id qty:bigint
+```
+
+The [operator](../operator/README.md#s3-snapshots) runs stage and restore as separate single-pod Jobs. Its snapshot API currently requires one ordinary table. Snapshots cannot use live capture or distributed workers.
 
 The store must support [conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html). Stage needs object reads, writes and [bucket listing](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html) to distinguish missing keys from permission errors. Restore only needs object reads. Restrict changes and deletions. Checksums cannot authenticate a replacement manifest. Keep the prefix intact through verification and set your own retention policy.
 
@@ -142,6 +148,8 @@ These shortcuts apply only to a published table. An unfinished copy still needs 
 ## Partitioned destination
 
 Set `GRAFT_PARTITIONS` from 2 to 1,024 to create a PostgreSQL hash-partitioned table on the typed binary ID. The default is one ordinary table. Keep the count identical across processes and retries. This setting is independent of copy workers and ID ranges. Query the published parent normally.
+
+Graft verifies each ID against the partition that owns it. During verification it disables PostgreSQL just-in-time compilation for the rest of that transaction. This avoids repeatedly compiling large plans for short batches. More partitions can still slow down a small copy. [See the restore measurements](benchmarks.md#partitioned-s3-restore).
 
 PostgreSQL [limits each relation to 32 TB with 8 KiB blocks](https://www.postgresql.org/docs/16/limits.html). Size partitions for raw BSON, JSON, mapped columns, TOAST, indexes and growth. Check lock capacity before creating large partition sets. Partitioning does not distribute storage across servers or establish petabyte throughput.
 
