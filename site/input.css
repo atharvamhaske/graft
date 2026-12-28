@@ -107,3 +107,20 @@
   }
   .code-bar + pre { @apply mt-0 rounded-t-none border-t-zinc-700; }
 }
+
+@layer components {
+  .action {
+    @apply inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-black/15 px-5 text-[15px] font-medium tracking-tight transition duration-150 ease-snap motion-safe:hover:-translate-y-px motion-safe:active:translate-y-0 motion-safe:active:scale-[.97] motion-reduce:transition-none max-[370px]:px-3 max-[370px]:text-sm;
+  }
+  .action svg {
+    @apply size-[18px] fill-none stroke-current;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .primary {
+    @apply border-indigo-700 bg-accent bg-gradient-to-b from-white/15 to-transparent text-white hover:bg-indigo-700;
+    box-shadow: inset 0 1px 0 #ffffff5c, inset 0 -2px 2px #312e8126, 0 1px 2px #312e813d, 0 5px 12px -4px #4338ca66;
+  }
+  .action:active { box-shadow: inset 0 2px 4px #18181b21; }
+}
