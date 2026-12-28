@@ -180,6 +180,75 @@ inspectRows().catch(() => {
   byId('row-status').textContent =
     'Unable to verify the row file. Hashes hidden.'
 })
+// Only decode this pinned Go archive after its full SHA-256 matches.
+// It has eight deflated entries, a standard central directory and no comment.
+async function verifySignedRows(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const u16 = (i) => view.getUint16(i, true)
+  const u32 = (i) => view.getUint32(i, true)
+  const end = bytes.length - 22
+  if (u32(end) !== 0x06054b50 || u16(end + 10) !== 8) throw Error()
+  let cursor = u32(end + 16)
+  const files = new Map()
+  const text = new TextDecoder()
+  for (let i = 0; i < 8; i++) {
+    if (u32(cursor) !== 0x02014b50 || u16(cursor + 10) !== 8) throw Error()
+    const offset = u32(cursor + 42)
+    const start = offset + 30 + u16(offset + 26) + u16(offset + 28)
+    const name = text.decode(
+      bytes.subarray(cursor + 46, cursor + 46 + u16(cursor + 28)),
+    )
+    const compressed = bytes.subarray(start, start + u32(cursor + 20))
+    const stream = new Blob([compressed])
+      .stream()
+      .pipeThrough(new DecompressionStream('deflate-raw'))
+    files.set(name, new Uint8Array(await new Response(stream).arrayBuffer()))
+    cursor += 46 + u16(cursor + 28) + u16(cursor + 30) + u16(cursor + 32)
+  }
+  const pem = text.decode(files.get('public.pem')).split('-----')[2].trim()
+  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0))
+  const key = await crypto.subtle.importKey('spki', der, 'Ed25519', false, [
+    'verify',
+  ])
+  const manifest = files.get('SHA256SUMS')
+  if (
+    !(await crypto.subtle.verify(
+      'Ed25519',
+      key,
+      files.get('signature.bin'),
+      manifest,
+    ))
+  )
+    throw Error()
+  let expected = ''
+  for (const name of [
+    'report.json',
+    'diff.json',
+    'rows.csv',
+    'rollback.sql',
+    'flow.svg',
+  ]) {
+    expected += (await sha256(files.get(name))) + '  ' + name + '\n'
+  }
+  if (expected !== text.decode(manifest)) throw Error()
+  const rows = text.decode(files.get('rows.csv')).trim().split('\n').slice(1)
+  const hashBytes = new Uint8Array(32 * rows.length)
+  rows.forEach((row, i) => {
+    const [id, digest] = row.split(',')
+    if (id !== String(i) || digest.length !== 64) throw Error()
+    for (let j = 0; j < 32; j++)
+      hashBytes[32 * i + j] = parseInt(digest.slice(2 * j, 2 * j + 2), 16)
+  })
+  const last = JSON.parse(text.decode(files.get('report.json'))).events.at(-1)
+  if (
+    !last.published ||
+    last.rows !== 1000 ||
+    last.rows !== rows.length ||
+    last.digest !== (await sha256(hashBytes))
+  )
+    throw Error()
+}
+
 const verify = byId('verify')
 const alter = byId('tamper')
 const result = byId('check-result')
@@ -195,7 +264,16 @@ verify.addEventListener('click', async () => {
       result.textContent = 'Checksum mismatch. Discard this download.'
       return
     }
-    result.textContent = 'ZIP matches the recorded SHA-256.'
+    result.textContent =
+      'ZIP matches the recorded SHA-256. Checking the signature…'
+    try {
+      await verifySignedRows(original)
+      result.textContent =
+        'ZIP matches the recorded SHA-256. Ed25519 signature, 5 files and 1,000 row hashes verified.'
+    } catch {
+      result.textContent =
+        'ZIP matches the recorded SHA-256. Signature or row verification unavailable. Use the manual checks.'
+    }
     alter.disabled = false
   } catch {
     result.textContent = 'Unable to verify the download. Try again over HTTPS.'

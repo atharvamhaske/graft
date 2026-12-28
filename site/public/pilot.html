@@ -13,7 +13,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/graft.svg">
   <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=bento">
+  <link rel="stylesheet" href="/styles.css?v=witness">
 </head>
 <body class="bg-white font-sans text-ink antialiased selection:bg-indigo-100">
   <div class="page">
@@ -178,7 +178,7 @@
           <article class="min-w-0 rounded-2xl border border-line p-5 shadow-sm sm:p-7 md:col-span-2">
             <svg aria-hidden="true" class="mb-5 size-10 text-accent" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 3 34 9v10q0 11-14 18Q6 30 6 19V9z" fill="#eef2ff"/><path d="m13 19 5 5 9-10"/></svg>
             <h3 class="text-xl font-semibold tracking-tight">Signed audit</h3>
-            <p class="my-3 text-sm leading-relaxed text-muted">Check the ZIP against its recorded SHA-256. Change one byte in memory to see how a mismatch is detected.</p>
+            <p class="my-3 text-sm leading-relaxed text-muted">Verify the ZIP, signature and row hashes. Flip one byte in memory to test detection.</p>
             <div class="my-4 flex flex-wrap gap-2">
               <button id="verify" class="action primary">Verify ZIP</button>
               <button id="tamper" class="action bg-white shadow-lift disabled:cursor-not-allowed disabled:opacity-50" disabled>Change a byte</button>
@@ -224,5 +224,5 @@ cd pilot &amp;&amp; bin/pilot serve</code></pre>
   </div>
   <script src="/valley.js"></script>
   <script src="/copy.js"></script>
-  <script src="/pilot.js?v=bento"></script>
+  <script src="/pilot.js?v=witness"></script>
 </body></html>
