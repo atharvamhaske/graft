@@ -39,6 +39,12 @@ func controllerRun(host, runID string) (trial.Run, error) {
 			return e, err
 		}
 		defer resp.Body.Close()
+		if phase == "abort" {
+			if resp.StatusCode != http.StatusNoContent || resp.Header.Get("X-Pilot-Run") != runID {
+				return e, fmt.Errorf("fork cleanup unconfirmed (HTTP %d)", resp.StatusCode)
+			}
+			return e, nil
+		}
 		if resp.StatusCode != 200 {
 			return e, fmt.Errorf("private controller HTTP %d", resp.StatusCode)
 		}

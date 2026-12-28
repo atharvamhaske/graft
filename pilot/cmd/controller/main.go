@@ -163,7 +163,22 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	steps := []string{"checkpoint", "fork", "fault", "restore", "verify"}
-	if c.next >= len(steps) || r.URL.Path != "/"+steps[c.next] || (c.runID != "" && c.runID != r.Header.Get("X-Pilot-Run")) {
+	if c.runID != "" && c.runID != r.Header.Get("X-Pilot-Run") {
+		http.Error(w, "unexpected run", http.StatusConflict)
+		return
+	}
+	if r.URL.Path == "/abort" && c.runID != "" {
+		c.next = len(steps)
+		c.destroyForkLocked()
+		if c.forked {
+			http.Error(w, "fork cleanup failed", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("X-Pilot-Run", c.runID)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if c.next >= len(steps) || r.URL.Path != "/"+steps[c.next] {
 		http.Error(w, "unexpected phase or run", 409)
 		return
 	}

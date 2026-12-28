@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -34,17 +35,18 @@ func TestSpriteRehearsal(t *testing.T) {
 	for _, tc := range []struct{ scenario, want string }{
 		{"credential-present", ""},
 		{"wrong-run", "checkpoint"},
-		{"template-as-fork", "checkpoint fork"},
-		{"wrong-fork", pre},
-		{"box-denied", pre + " policy"},
-		{"pinecone-denied", approved},
-		{"wrong-checkpoint", approved + " restore"},
+		{"template-as-fork", "checkpoint fork abort"},
+		{"wrong-fork", pre + " abort"},
+		{"box-denied", pre + " policy abort"},
+		{"pinecone-denied", approved + " abort"},
+		{"wrong-checkpoint", approved + " restore abort"},
 		{"bad-digest", recovered},
 		{"upload-denied", complete},
 		{"success", complete},
 		{"memory-hit", pre + " recall restore verify remember"},
 		{"memory-cold", pre + " recall restore verify remember"},
-		{"memory-denied", pre + " recall"},
+		{"memory-denied", pre + " recall abort"},
+		{"memory-cancel", pre + " recall abort"},
 		{"memory-partial-box", ""},
 	} {
 		t.Run(tc.scenario, func(t *testing.T) {
@@ -60,6 +62,8 @@ func TestSpriteRehearsal(t *testing.T) {
 			if tc.scenario == "credential-present" {
 				t.Setenv("PINECONE_API_KEY", "fixture")
 			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
 			previous := privateClient
 			t.Cleanup(func() { privateClient = previous })
 			var sequence []string
@@ -81,6 +85,11 @@ func TestSpriteRehearsal(t *testing.T) {
 					sequence = append(sequence, phase)
 					e := trial.Evidence{Phase: phase, Sprite: "pilot-run-test", Checkpoint: "v1"}
 					switch phase {
+					case "abort":
+						if req.Context().Err() != nil {
+							t.Fatal("cleanup used canceled context")
+						}
+						resp.StatusCode = http.StatusNoContent
 					case "checkpoint":
 						e.Sprite = "pilot-template"
 						e.Checkpoint = "v12"
@@ -126,6 +135,10 @@ func TestSpriteRehearsal(t *testing.T) {
 						body = `{"id":"34","description":"pilot/v1 orders.qty 3->4 restore_clean_fork require-history"}`
 					case "/v1/gateway/pinecone/connection/indexes/graft-memory/namespaces/graft/documents/search":
 						sequence = append(sequence, "recall")
+						if tc.scenario == "memory-cancel" {
+							cancel()
+							return nil, ctx.Err()
+						}
 						if tc.scenario == "pinecone-denied" || tc.scenario == "memory-denied" {
 							resp.StatusCode = 403
 						}
@@ -179,7 +192,7 @@ func TestSpriteRehearsal(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := report{ID: "test", Backend: "sprite"}
-			err = r.rehearse(t.Context(), run)
+			err = r.rehearse(ctx, run)
 			if got := strings.Join(sequence, " "); got != tc.want {
 				t.Fatalf("got %q, want %q (%v)", got, tc.want, err)
 			}

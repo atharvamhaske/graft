@@ -82,6 +82,18 @@ func (r *report) rehearse(ctx context.Context, run trial.Run) (err error) {
 		}
 	}
 	var hashes []byte
+	if r.Backend == "sprite" {
+		// A gateway rejection or canceled agent can leave the controller waiting for restore.
+		defer func() {
+			if err == nil || len(r.Events) == 0 || r.Events[len(r.Events)-1].Phase == "verify" {
+				return
+			}
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 35*time.Second)
+			defer cancel()
+			_, abortErr := run(cleanup, "abort")
+			err = errors.Join(err, abortErr)
+		}()
+	}
 	err = trial.Rehearse(ctx, run, func(e trial.Evidence) error {
 		if e.Phase == "verify" {
 			hashes = e.Hashes

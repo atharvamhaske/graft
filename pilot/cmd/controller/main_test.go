@@ -97,3 +97,36 @@ func TestUncappedForkIsDestroyedBeforeWork(t *testing.T) {
 		}
 	}
 }
+
+func TestAbortOnlyCleansOwnedFork(t *testing.T) {
+	var destroys int
+	c := controller{next: 3, name: "pilot-run-test", forked: true, runID: "owner", command: func(ctx context.Context, args ...string) ([]byte, error) {
+		if ctx.Err() != nil || strings.Join(args[3:], " ") != "destroy pilot-run-test --yes" {
+			t.Fatal("unexpected cleanup", args, ctx.Err())
+		}
+		destroys++
+		if destroys == 1 {
+			return nil, context.DeadlineExceeded
+		}
+		return nil, nil
+	}}
+	for _, step := range []struct {
+		id, path         string
+		status, attempts int
+	}{
+		{"other", "/abort", 409, 0},
+		{"owner", "/abort", 502, 1},
+		{"owner", "/restore", 409, 1},
+		{"owner", "/abort", 204, 2},
+		{"owner", "/abort", 204, 2},
+		{"owner", "/verify", 409, 2},
+	} {
+		req := httptest.NewRequest("POST", step.path, nil)
+		req.Header.Set("X-Pilot-Run", step.id)
+		w := httptest.NewRecorder()
+		c.ServeHTTP(w, req)
+		if w.Code != step.status || destroys != step.attempts || w.Code == 204 && (c.forked || w.Header().Get("X-Pilot-Run") != step.id) {
+			t.Fatal(step, w.Code, destroys)
+		}
+	}
+}
