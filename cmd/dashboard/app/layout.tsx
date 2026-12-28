@@ -1,4 +1,5 @@
-import '@fontsource-variable/inter/index.css'
+import { GeistSans } from 'geist/font/sans'
+import { GeistMono } from 'geist/font/mono'
 import '../input.css'
 
 export const metadata = {
@@ -8,8 +9,8 @@ export const metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body className="bg-white font-sans text-[13px] tracking-[-.015em] text-ink antialiased selection:bg-orange-100">
+    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`}>
+      <body className="bg-white font-sans text-[15px] leading-normal text-ink antialiased selection:bg-orange-100">
         {children}
       </body>
     </html>

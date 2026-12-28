@@ -54,13 +54,13 @@ function Metrics({ runs }: { runs: Run[] }) {
       {stats.map(([label, value, Icon]) => (
         <div
           key={label}
-          className="relative flex items-center justify-between gap-2 overflow-hidden rounded-xl border border-line px-4 py-3.5 sm:px-5 lg:px-4 xl:px-5"
+          className="relative flex items-center justify-between gap-2 overflow-hidden rounded-xl border border-line px-4 py-4 sm:px-5 lg:px-4 xl:px-5 shadow-sm shadow-black/[.025]"
         >
           <div>
-            <p className="text-xs font-medium text-muted">{label}</p>
-            <p className="mt-1 text-[27px] font-semibold leading-9 tracking-[-.05em] tabular-nums">{value}</p>
+            <p className="text-sm font-medium text-muted">{label}</p>
+            <p className="mt-1 text-[32px] font-semibold leading-9 tracking-[-.05em] tabular-nums">{value}</p>
           </div>
-          <div className="hidden size-10 place-items-center rounded-xl border border-zinc-100 bg-zinc-50 text-zinc-500 sm:grid lg:hidden xl:grid">
+          <div className="hidden size-10 place-items-center rounded-xl border border-line bg-canvas text-zinc-600 sm:grid lg:hidden xl:grid">
             <Icon size={21} strokeWidth={1.6} />
           </div>
         </div>
@@ -155,10 +155,10 @@ export default function Page() {
   const sidebar = (
     <div className="flex h-full flex-col bg-canvas">
       <div className="flex h-16 items-center justify-between px-5">
-        <img width="89" height="28" src="/logo.svg" alt="Graft" />
+        <img width="98" height="30" src="/logo.svg" alt="Graft" />
         <button
           aria-label="Close navigation"
-          className={cn(button({ tone: 'ghost', size: 'icon' }), 'md:hidden')}
+          className={cn(button({ tone: 'ghost', size: 'icon' }), 'lg:hidden')}
           onClick={() => setMobile(false)}
         >
           <X size={17} />
@@ -172,33 +172,44 @@ export default function Page() {
           <p className="truncate font-medium" title={data?.Context}>
             {data?.Context || 'Kubernetes'}
           </p>
-          <p className="truncate text-xs text-muted">{data?.Namespace || 'Connecting'}</p>
+          <p className="truncate text-[13px] text-muted">{data?.Namespace || 'Connecting'}</p>
         </div>
       </div>
       <nav className="px-3">
-        <p className="mb-2 px-2.5 text-[11px] font-medium text-muted">Workspace</p>
-        {views.map(([label, Icon]) => (
-          <button
-            key={label}
-            onClick={() => navigate(label)}
-            aria-current={view === label ? 'page' : undefined}
-            className={cn(
-              'mb-1 flex h-9 w-full items-center gap-3 rounded-lg px-2.5 font-medium transition-colors duration-150 motion-reduce:transition-none',
-              view === label ? 'bg-zinc-200/65 text-ink' : 'text-zinc-600 hover:bg-zinc-100',
-            )}
-          >
-            <Icon size={16} strokeWidth={1.7} />
-            {label}
-            {label === 'Retries' && runs.some((r) => r.Failed > 0) && (
-              <span className="ml-auto rounded border border-line bg-white px-1.5 text-xs tabular-nums">
-                {runs.filter((r) => r.Failed > 0).length}
-              </span>
-            )}
-          </button>
-        ))}
+        <p className="mb-2 px-2.5 text-[12px] font-semibold uppercase tracking-[.06em] text-muted">
+          Workspace
+        </p>
+        <div className="relative isolate">
+          <div
+            aria-hidden
+            className="absolute inset-x-0 top-0 -z-10 h-10 rounded-lg bg-white shadow-control ring-1 ring-inset ring-line motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-snap"
+            style={{ transform: `translateY(${views.findIndex(([name]) => name === view) * 44}px)` }}
+          />
+          {views.map(([label, Icon]) => (
+            <button
+              key={label}
+              onClick={() => navigate(label)}
+              aria-current={view === label ? 'page' : undefined}
+              className={cn(
+                'mb-1 flex h-10 w-full items-center gap-3 rounded-lg px-2.5 font-medium transition-colors duration-150 motion-reduce:transition-none',
+                view === label ? 'text-ink [&>svg]:text-accent' : 'text-zinc-600 hover:bg-zinc-100',
+              )}
+            >
+              <Icon size={17} strokeWidth={1.7} />
+              {label}
+              {label === 'Retries' && runs.some((r) => r.Failed > 0) && (
+                <span className="ml-auto rounded border border-line bg-white px-1.5 text-[13px] tabular-nums">
+                  {runs.filter((r) => r.Failed > 0).length}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
       </nav>
       <div className="mt-5 px-3">
-        <p className="mb-2 px-2.5 text-[11px] font-medium text-muted">Resources</p>
+        <p className="mb-2 px-2.5 text-[12px] font-semibold uppercase tracking-[.06em] text-muted">
+          Resources
+        </p>
         {(
           [
             ['Documentation', BookOpen, docs + '#readme'],
@@ -213,14 +224,14 @@ export default function Page() {
             rel="noreferrer"
             className="flex h-9 items-center gap-3 rounded-lg px-2.5 text-zinc-600 hover:bg-zinc-100"
           >
-            <Icon size={16} strokeWidth={1.7} />
+            <Icon size={17} strokeWidth={1.7} />
             {label}
             <ArrowUpRight size={13} className="ml-auto text-zinc-400" />
           </a>
         ))}
       </div>
       <div className="mt-auto px-5 py-5">
-        <p className="flex items-center gap-2 border-t border-line pt-4 text-xs text-muted">
+        <p className="flex items-center gap-2 border-t border-line pt-4 text-[13px] text-muted">
           <span
             className={cn(
               'size-2 rounded-full',
@@ -238,36 +249,42 @@ export default function Page() {
         <button
           aria-label="Dismiss navigation"
           onClick={() => setMobile(false)}
-          className="fixed inset-0 z-30 bg-black/25 md:hidden"
+          className="fixed inset-0 z-30 bg-black/25 lg:hidden"
         />
       )}
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-40 w-[218px] overflow-auto border-r border-line',
-          mobile ? 'block' : 'hidden',
-          collapsed ? 'md:hidden' : 'md:block',
+          'fixed inset-y-0 left-0 z-40 w-[230px] overflow-auto border-r border-line',
+          mobile ? 'max-lg:translate-x-0' : 'max-lg:-translate-x-full max-lg:invisible',
+          collapsed ? 'lg:-translate-x-full lg:invisible' : 'lg:translate-x-0',
+          'motion-safe:transition-[transform,visibility] motion-safe:duration-200 motion-safe:ease-snap',
         )}
       >
         {sidebar}
       </aside>
-      <div className={cn(!collapsed && 'md:ml-[218px]')}>
-        <header className="flex h-14 items-center gap-3 border-b border-line px-4 sm:px-7">
+      <div
+        className={cn(
+          'motion-safe:transition-[margin] motion-safe:duration-200 motion-safe:ease-snap',
+          !collapsed && 'lg:ml-[230px]',
+        )}
+      >
+        <header className="flex h-[60px] items-center gap-3 border-b border-line px-4 sm:px-7">
           <button
             aria-label="Toggle navigation"
             onClick={() =>
-              window.matchMedia('(min-width:768px)').matches ? setCollapsed(!collapsed) : setMobile(!mobile)
+              window.matchMedia('(min-width:1024px)').matches ? setCollapsed(!collapsed) : setMobile(!mobile)
             }
             className={cn(button({ tone: 'ghost', size: 'icon' }), '-ml-2')}
           >
-            <Menu className="md:hidden" size={17} />
-            <PanelLeft className="hidden md:block" size={16} />
+            <Menu className="lg:hidden" size={17} />
+            <PanelLeft className="hidden lg:block" size={16} />
           </button>
           <span className="hidden h-4 w-px bg-line sm:block" />
           <span className="hidden text-muted sm:inline">Workspace</span>
           <ChevronRight className="hidden text-zinc-400 sm:block" size={14} />
           <span className="font-medium">{view}</span>
           <div className="ml-auto flex items-center gap-2">
-            <span className="mr-2 hidden text-xs tabular-nums text-muted sm:inline" aria-live="polite">
+            <span className="mr-2 hidden text-[13px] tabular-nums text-muted sm:inline" aria-live="polite">
               {busy ? 'Updating…' : updated && 'Updated ' + updated}
             </span>
             <button
@@ -286,9 +303,14 @@ export default function Page() {
             />
           </div>
         </header>
-        <main className="mx-auto max-w-[1600px] space-y-5 px-4 py-6 sm:px-7 lg:px-8">
+        <main
+          key={view}
+          className="motion-safe:animate-enter mx-auto max-w-[1600px] space-y-6 px-4 py-6 sm:px-7 lg:px-8"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-[23px] font-semibold tracking-[-.045em]">{descriptions[view]}</h1>
+            <h1 className="text-[24px] sm:text-[28px] font-semibold leading-tight tracking-[-.04em]">
+              {descriptions[view]}
+            </h1>
             <button className={button({ tone: 'solid' })} onClick={() => setLaunch(true)}>
               <Plus size={16} />
               Run sample
@@ -313,7 +335,7 @@ export default function Page() {
             </p>
           )}
           {data && (
-            <>
+            <div className="space-y-6">
               {view === 'Overview' && (
                 <>
                   <Metrics runs={runs} />
@@ -333,7 +355,7 @@ export default function Page() {
                 open={setSelected}
                 clear={() => navigate('Migrations')}
               />
-            </>
+            </div>
           )}
         </main>
       </div>
@@ -343,7 +365,7 @@ export default function Page() {
           <p className="mb-4 text-muted">
             Use the seeded Tilt cluster. Applying a completed sample keeps its existing tables.
           </p>
-          <p className="mb-3 break-words font-mono text-xs">
+          <p className="mb-3 break-words font-mono text-[13px]">
             {data?.Context} / {data?.Namespace}
           </p>
           <form action="/launch" method="post" className="grid gap-2">
@@ -355,15 +377,18 @@ export default function Page() {
             ).map(([value, label, rows]) => (
               <button
                 disabled={!data || !!error}
-                className="flex items-center gap-3 rounded-xl border border-line p-4 text-left hover:bg-canvas disabled:opacity-50"
+                className="group flex items-center gap-3 rounded-xl border border-line p-4 text-left hover:bg-canvas disabled:opacity-50 motion-safe:transition-[background-color,transform] motion-safe:active:scale-[.98]"
                 key={value}
                 name="sample"
                 value={value}
               >
                 <Database size={16} />
                 {label}
-                <span className="ml-auto text-xs text-muted">{rows}</span>
-                <ChevronRight size={14} />
+                <span className="ml-auto text-[13px] text-muted">{rows}</span>
+                <ChevronRight
+                  size={14}
+                  className="motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
+                />
               </button>
             ))}
           </form>

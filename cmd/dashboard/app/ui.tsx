@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react'
 
 export const cn = (...values: ClassValue[]) => twMerge(clsx(values))
 export const button = cva(
-  'inline-flex shrink-0 items-center justify-center gap-2 rounded-lg text-[13px] font-medium tracking-[-.02em] transition-[background-color,transform] duration-150 ease-out active:scale-[.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-offset-2 disabled:opacity-50',
+  'inline-flex shrink-0 items-center justify-center gap-2 rounded-lg text-sm font-medium transition-[background-color,transform] duration-150 ease-snap active:scale-[.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-offset-2 disabled:opacity-50',
   {
     variants: {
       tone: {
@@ -14,7 +14,7 @@ export const button = cva(
         border: 'border border-line bg-white shadow-control hover:bg-zinc-50',
         ghost: 'hover:bg-zinc-100 text-muted hover:text-ink',
       },
-      size: { sm: 'h-8 px-2.5 text-xs', base: 'h-9 px-3.5', icon: 'size-8' },
+      size: { sm: 'h-9 px-3 text-[13px]', base: 'h-10 px-4', icon: 'size-9' },
     },
     defaultVariants: { tone: 'border', size: 'base' },
   },
@@ -43,11 +43,7 @@ export function Select({
           <option key={x}>{x}</option>
         ))}
       </select>
-      <ChevronDown
-        size={13}
-        aria-hidden
-        className="pointer-events-none absolute right-2 top-2.5 text-muted"
-      />
+      <ChevronDown size={13} aria-hidden className="pointer-events-none absolute right-2 top-3 text-muted" />
     </label>
   )
 }
@@ -64,18 +60,43 @@ export function Dialog({
   drawer?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const leaving = useRef(false)
+  const resting = { opacity: 1, transform: 'none' }
+  const hidden = drawer
+    ? { opacity: 0, transform: 'translateX(32px)' }
+    : { opacity: 0, transform: 'translateY(6px) scale(.97)' }
+  function dismiss() {
+    if (leaving.current) return
+    if (!ref.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      close()
+      return
+    }
+    leaving.current = true
+    const motion = ref.current.animate([resting, hidden], {
+      duration: 130,
+      easing: 'ease-in',
+      fill: 'forwards',
+    })
+    motion.onfinish = close
+  }
   useEffect(() => {
     const el = ref.current!
     el.showModal()
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      el.animate([hidden, resting], { duration: drawer ? 230 : 180, easing: 'cubic-bezier(.2,.8,.2,1)' })
+    }
     return () => el.close()
   }, [])
   return (
     <dialog
       ref={ref}
       aria-label={title}
-      onCancel={close}
+      onCancel={(e) => {
+        e.preventDefault()
+        dismiss()
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) close()
+        if (e.target === e.currentTarget) dismiss()
       }}
       className={cn(
         'w-[min(440px,94vw)] overflow-y-auto rounded-2xl bg-white text-ink shadow-xl backdrop:bg-black/25',
@@ -85,7 +106,7 @@ export function Dialog({
       <div className="p-6">
         <div className="mb-4 flex items-center justify-between gap-2">
           <h2 className="truncate text-lg font-semibold tracking-tight">{title}</h2>
-          <button aria-label="Close" className={button({ tone: 'ghost', size: 'icon' })} onClick={close}>
+          <button aria-label="Close" className={button({ tone: 'ghost', size: 'icon' })} onClick={dismiss}>
             <X size={18} />
           </button>
         </div>

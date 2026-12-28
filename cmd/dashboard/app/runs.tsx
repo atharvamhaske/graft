@@ -24,7 +24,7 @@ function Status({ run }: { run: Run }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] font-medium ring-1 ring-inset',
+        'inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] font-medium ring-1 ring-inset',
         color,
       )}
     >
@@ -76,7 +76,7 @@ export function Details({ run, close }: { run: Run; close: () => void }) {
         {run.Active} active · {run.Succeeded} succeeded · {run.Failed} failed
       </p>
       {run.Conditions.map((c) => (
-        <p key={c} className="my-2 break-all font-mono text-xs text-muted">
+        <p key={c} className="my-2 break-all font-mono text-[13px] text-muted">
           {c}
         </p>
       ))}
@@ -121,14 +121,14 @@ export function Runs({
   return (
     <section>
       <div className="mb-3.5 flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto max-sm:w-full text-[15px] font-semibold tracking-tight">
+        <h2 className="mr-auto max-sm:w-full text-[17px] font-semibold tracking-tight">
           {title}
-          <span className="ml-2 inline-block rounded-md bg-zinc-100 px-1.5 py-0.5 text-xs font-medium tabular-nums text-muted">
+          <span className="ml-2 inline-block rounded-md bg-zinc-100 px-1.5 py-0.5 text-[13px] font-medium tabular-nums text-muted">
             {filtered.length}
           </span>
         </h2>
         <label className="relative max-sm:order-last max-sm:w-full">
-          <Search className="absolute left-2.5 top-2 text-muted" size={15} />
+          <Search className="absolute left-2.5 top-2.5 text-muted" size={15} />
           <input
             id="search"
             type="search"
@@ -136,8 +136,13 @@ export function Runs({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search migrations"
             aria-label="Search migrations"
-            className="h-8 w-full rounded-lg border border-line pl-8 pr-3 text-xs shadow-control placeholder:text-muted sm:w-48"
+            className="h-9 w-full rounded-lg border border-line pl-8 pr-8 text-base shadow-control placeholder:text-muted sm:w-56 sm:text-sm"
           />
+          {!query && (
+            <kbd className="pointer-events-none absolute right-2 top-2 hidden rounded border border-line px-1.5 font-sans text-xs text-muted sm:block">
+              /
+            </kbd>
+          )}
         </label>
         <Select label="Transfer path" value={kind} set={setKind} items={['All paths', ...paths]} />
         <Select
@@ -149,8 +154,8 @@ export function Runs({
       </div>
       <div className="overflow-hidden rounded-xl border border-line">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-[12.5px]">
-            <thead className="bg-zinc-50 text-[11.5px] text-muted">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-zinc-50 text-[13px] text-muted">
               <tr>
                 {['Migration', 'Source → Destination', 'Status', 'Duration', 'Created', ''].map((s, i) => (
                   <th
@@ -193,12 +198,18 @@ export function Runs({
                       </button>
                     </td>
                     <td className="hidden px-4 xl:table-cell">
-                      <div className="flex items-center gap-2 font-mono text-xs tracking-[-.03em] text-zinc-600">
-                        <span className="max-w-36 min-[1380px]:max-w-44 truncate" title={p.source + ' / ' + p.from}>
+                      <div className="flex items-center gap-2 font-mono text-[13px] tracking-[-.03em] text-zinc-600">
+                        <span
+                          className="max-w-36 min-[1380px]:max-w-44 truncate"
+                          title={p.source + ' / ' + p.from}
+                        >
                           {p.from}
                         </span>
                         <ArrowRight size={13} className="shrink-0 text-zinc-400" />
-                        <span className="max-w-36 min-[1380px]:max-w-44 truncate" title={p.target + ' / ' + p.to}>
+                        <span
+                          className="max-w-36 min-[1380px]:max-w-44 truncate"
+                          title={p.target + ' / ' + p.to}
+                        >
                           {p.to}
                         </span>
                       </div>
@@ -213,7 +224,10 @@ export function Runs({
                       {stamp(run.Created)}
                     </td>
                     <td className="pr-3 text-zinc-400 group-hover:text-ink">
-                      <ChevronRight size={15} />
+                      <ChevronRight
+                        size={16}
+                        className="motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 motion-safe:group-focus-within:translate-x-0.5"
+                      />
                     </td>
                   </tr>
                 )

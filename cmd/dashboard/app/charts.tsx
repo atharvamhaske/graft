@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Run, route, paths, duration, elapsed, stamp } from './model'
-import { Select } from './ui'
+import { cn } from './ui'
 
 export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) => void }) {
   const [metric, setMetric] = useState('Duration')
+  const [highlight, setHighlight] = useState<string | null>(null)
   const times = metric === 'Duration'
   const rows = runs
     .slice()
@@ -18,20 +19,43 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
   const series = paths.map((name, i) => ({
     name,
     count: runs.filter((r) => route(r).kind === name).length,
-    fill: ['#202024', '#888890', '#d1d1d6'][i],
+    fill: ['#202024', '#ea580c', '#d1d1d6'][i],
   }))
+  const selected = series.find((s) => s.name === highlight)
   let offset = 0
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.9fr)_minmax(315px,1fr)]">
       <section className="min-w-0 rounded-xl border border-line px-5 pb-4 pt-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[15px] font-semibold tracking-tight">Run history</h2>
-          <Select label="Chart metric" items={['Duration', 'Pods']} value={metric} set={setMetric} />
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="text-[17px] font-semibold tracking-tight">Run history</h2>
+          <div
+            role="group"
+            aria-label="Chart metric"
+            className="relative isolate grid grid-cols-2 rounded-lg bg-zinc-100 p-1 text-[13px] font-medium"
+          >
+            <span
+              aria-hidden
+              className={cn(
+                'absolute inset-y-1 left-1 -z-10 w-[calc(50%-4px)] rounded-md bg-white shadow-sm ring-1 ring-black/5 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-snap',
+                !times && 'translate-x-full',
+              )}
+            />
+            {['Duration', 'Pods'].map((item) => (
+              <button
+                key={item}
+                aria-pressed={metric === item}
+                className="rounded-md px-2.5 py-1 text-muted hover:text-ink aria-pressed:text-ink"
+                onClick={() => setMetric(item)}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
         </div>
-        <p className="mb-4 text-xs text-muted">
+        <p className="mb-4 text-[13px] text-muted">
           {times ? 'Job duration by migration' : 'Pod count by migration'} · Oldest first
         </p>
-        <div className="h-[185px] text-[11px] tabular-nums text-muted">
+        <div key={metric} className="motion-safe:animate-reveal h-[190px] text-xs tabular-nums text-muted">
           {!rows.length ? (
             <p className="grid h-full place-items-center">No recorded {times ? 'durations' : 'pods'}</p>
           ) : (
@@ -45,7 +69,7 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
                     patternUnits="userSpaceOnUse"
                     patternTransform="rotate(-38)"
                   >
-                    <path d="M0 0V5" stroke="#b8b8bf" strokeWidth="1.3" />
+                    <path d="M0 0V5" stroke="#cbcbcf" strokeWidth="1.3" />
                   </pattern>
                 </defs>
                 <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="#e4e4e7" />
@@ -55,23 +79,23 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
                   tickLine={false}
                   tickMargin={9}
                   minTickGap={22}
-                  tick={{ fill: '#71717a' }}
+                  tick={{ fill: '#57575f' }}
                 />
                 <YAxis
-                  width={43}
+                  width={50}
                   axisLine={false}
                   tickLine={false}
                   tickMargin={8}
                   allowDecimals={false}
                   tickFormatter={(n) => (times ? elapsed(n) : String(n))}
-                  tick={{ fill: '#71717a' }}
+                  tick={{ fill: '#57575f' }}
                 />
                 <Tooltip
                   cursor={{ stroke: '#aaa', strokeDasharray: '4 4' }}
                   content={({ active, payload }) => {
                     const point = payload?.[0]?.payload
                     return active && point ? (
-                      <div className="rounded-lg border border-line bg-white px-3 py-2 text-xs shadow-md">
+                      <div className="rounded-lg border border-line bg-white px-3 py-2 text-[13px] shadow-md">
                         <div>{point.date}</div>
                         <div className="mt-1 font-medium text-ink">
                           {point.name} · {times ? elapsed(point.value) : point.value + ' pods'}
@@ -89,7 +113,7 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
                   fillOpacity={1}
                   isAnimationActive={false}
                   dot={{ r: 3, fill: '#fff', strokeWidth: 1.7 }}
-                  activeDot={{ r: 5, fill: '#18181b', stroke: '#fff', strokeWidth: 2 }}
+                  activeDot={{ r: 5, fill: '#ea580c', stroke: '#fff', strokeWidth: 2 }}
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -97,11 +121,11 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
         </div>
       </section>
       <section className="min-w-0 rounded-xl border border-line px-5 pb-5 pt-5">
-        <h2 className="text-[15px] font-semibold tracking-tight">Transfer paths</h2>
-        <p className="mt-1 text-xs text-muted">Migrations by type</p>
+        <h2 className="text-[17px] font-semibold tracking-tight">Transfer paths</h2>
+        <p className="mt-1 text-[13px] text-muted">Migrations by type</p>
         <div className="flex min-h-[186px] max-w-[410px] mx-auto flex-wrap items-center justify-around gap-4 pt-3">
           <div className="relative w-[min(150px,43%)] min-w-[120px]">
-            <svg viewBox="0 0 120 120" className="w-full -rotate-90" aria-hidden>
+            <svg viewBox="0 0 120 120" className="w-full -rotate-90 motion-safe:animate-dial" aria-hidden>
               {series.map((s) => {
                 const width = runs.length ? (100 * s.count) / runs.length : 0
                 const start = offset
@@ -115,7 +139,9 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
                       r="51"
                       pathLength="100"
                       fill="none"
-                      strokeWidth="13"
+                      strokeWidth={highlight === s.name ? 16 : 12}
+                      opacity={highlight && highlight !== s.name ? 0.35 : 1}
+                      className="motion-safe:transition-[stroke-width,opacity] motion-safe:duration-150 motion-safe:ease-snap"
                       stroke={s.fill}
                       strokeDashoffset={-start}
                       strokeDasharray={width === 100 ? '100 0' : Math.max(0.1, width - 0.7) + ' 100'}
@@ -125,16 +151,22 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
               })}
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <strong className="text-[28px] font-semibold tracking-tighter">{runs.length}</strong>
-              <span className="text-xs text-muted">Total</span>
+              <strong className="text-[28px] font-semibold tracking-tighter">
+                {selected?.count ?? runs.length}
+              </strong>
+              <span className="text-[13px] text-muted">{highlight ?? 'Total'}</span>
             </div>
           </div>
-          <div className="min-w-32 flex-1 space-y-1">
+          <div className="min-w-36 flex-1 space-y-1">
             {series.map((s) => (
               <button
                 key={s.name}
+                onMouseEnter={() => setHighlight(s.name)}
+                onMouseLeave={() => setHighlight(null)}
+                onFocus={() => setHighlight(s.name)}
+                onBlur={() => setHighlight(null)}
                 onClick={() => filter(s.name)}
-                className="flex w-full items-center gap-2 rounded-md px-1.5 py-2 text-xs hover:bg-canvas"
+                className="flex w-full items-center gap-2 rounded-md px-1.5 py-2 text-sm hover:bg-zinc-100 focus-visible:bg-zinc-100 motion-safe:transition-colors"
               >
                 <svg width="10" height="10" aria-hidden>
                   <rect width="10" height="10" rx="3" fill={s.fill} />
