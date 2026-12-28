@@ -3,7 +3,7 @@
   <img src="assets/brand/horizontal.svg" width="180" alt="Graft">
 </picture>
 
-[Quickstart](docs/lab.md) · [Documentation](docs/README.md) · [Dashboard routes](#dashboard-routes) · [Install with Helm](docs/helm.md) · [Operator](operator/README.md) · [Benchmarks](#performance)
+[Website](https://graft-db.pages.dev/) · [Quickstart](docs/lab.md) · [Documentation](docs/README.md) · [Dashboard routes](#dashboard-routes) · [Install with Helm](docs/helm.md) · [Operator](operator/README.md) · [Benchmarks](#performance)
 
 Graft copies one FerretDB collection into a new PostgreSQL table. It keeps the original BSON and a JSON copy. You choose which fields get SQL columns. Direct copies and S3 restores check every row before the table appears.
 
