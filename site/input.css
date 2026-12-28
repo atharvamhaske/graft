@@ -228,9 +228,9 @@
   .walkthrough p { @apply mt-2 max-w-prose text-[15px] leading-relaxed text-muted; }
   .walkthrough p a { @apply underline decoration-zinc-300 underline-offset-4 hover:text-accent; }
   .scene {
-    @apply relative grid h-60 place-items-center rounded-2xl border border-line px-4;
-    background: radial-gradient(#5951bf20 .9px, transparent 1px) center / 10px 10px, linear-gradient(#fafafe,#f3f3fd);
-    box-shadow: inset 0 1px white, inset 0 2px 6px #29235406;
+    @apply relative grid h-60 place-items-center rounded-2xl px-4;
+    background: linear-gradient(160deg, #fafafa, #f0f1fa);
+    box-shadow: inset 0 0 0 1px #25234d0a;
   }
   .scene figure {
     @apply w-full max-w-[300px] overflow-hidden rounded-xl border border-black/10 bg-white text-sm;
