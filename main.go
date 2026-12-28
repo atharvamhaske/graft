@@ -25,6 +25,15 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if len(os.Args) > 1 && os.Args[1] == "--export-sql" {
+		if len(os.Args) < 5 {
+			log.Fatal("usage: graft --export-sql DATABASE COLLECTION NEW_TABLE [FIELD:TYPE ...]")
+		}
+		if err := exportSQL(ctx, os.Stdout, os.Args[2], os.Args[3], os.Args[4], os.Args[5:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--stage-s3" {
 		if len(os.Args) != 5 {
 			log.Fatal("usage: graft --stage-s3 DATABASE COLLECTION s3://bucket/prefix")

@@ -80,10 +80,10 @@ func (s snapshot) upload(ctx context.Context, i int64, data []byte) error {
 	return nil
 }
 
-func (s snapshot) stage(ctx context.Context, db, collection string) error {
+func readSnapshot(ctx context.Context, db, collection string, ordered bool, consume func(context.Context, sourceCursor, int64) error) error {
 	uri := os.Getenv("FERRETDB_URI")
 	if uri == "" || db == "" || collection == "" {
-		return errors.New("stage requires FERRETDB_URI, database and collection")
+		return errors.New("snapshot requires FERRETDB_URI, database and collection")
 	}
 	opts := options.Client().ApplyURI(uri)
 	wire, err := configureWire(opts)
@@ -110,17 +110,27 @@ func (s snapshot) stage(ctx context.Context, db, collection string) error {
 	if err != nil {
 		return err
 	}
-	cursor, err := (copyPlan{coll: coll, batch: 1}).open(ctx, idRange{})
+	plan := copyPlan{coll: coll}
+	if ordered {
+		plan.batch = 1
+	}
+	cursor, err := plan.open(ctx, idRange{})
 	if err != nil {
 		return err
 	}
 	defer cursor.close(context.Background())
-	m := manifest{Version: 1, Database: db, Collection: collection}
-	if err := s.write(ctx, cursor, &m, count); err != nil {
-		return err
-	}
-	log.Printf("staged %d rows in %d chunks, SHA-256 %s", m.Rows, m.Chunks, m.SHA256)
-	return nil
+	return consume(ctx, cursor, count)
+}
+
+func (s snapshot) stage(ctx context.Context, db, collection string) error {
+	return readSnapshot(ctx, db, collection, true, func(ctx context.Context, cursor sourceCursor, count int64) error {
+		m := manifest{Version: 1, Database: db, Collection: collection}
+		if err := s.write(ctx, cursor, &m, count); err != nil {
+			return err
+		}
+		log.Printf("staged %d rows in %d chunks, SHA-256 %s", m.Rows, m.Chunks, m.SHA256)
+		return nil
+	})
 }
 
 func (s snapshot) write(ctx context.Context, cursor sourceCursor, m *manifest, count int64) error {
