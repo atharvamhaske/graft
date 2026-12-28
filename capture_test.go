@@ -179,3 +179,57 @@ func testResumeCapture(t *testing.T) {
 		t.Fatalf("completed retry: %d rows, %v", n, err)
 	}
 }
+
+func TestCaptureDriftAtCutover(t *testing.T) {
+	url := os.Getenv("GRAFT_TEST_SOURCE_PG")
+	if url == "" {
+		t.Skip("set GRAFT_TEST_SOURCE_PG for PostgreSQL-backed FerretDB")
+	}
+	cfg, err := pgx.ParseConfig(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, problem := range []string{"unlogged journal", "disabled trigger", "partial trigger"} {
+		t.Run(problem, func(t *testing.T) {
+			coll, conn := integrationSource(t)
+			ctx := t.Context()
+			if _, err := coll.InsertOne(ctx, bson.M{"_id": 1}); err != nil {
+				t.Fatal(err)
+			}
+			c, err := openCapture(ctx, url, "graft_test", coll.Name(), cfg.User)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				c.keep = false
+				if err := c.close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			id := bson.NewObjectID().Hex()
+			if err := c.start(ctx, id, captureStart); err != nil {
+				t.Fatal(err)
+			}
+			trigger := pgx.Identifier{"graft_changes_" + id}.Sanitize()
+			var ddl string
+			want := "inconsistent capture"
+			switch problem {
+			case "unlogged journal":
+				ddl = "ALTER TABLE " + c.journal + " SET UNLOGGED"
+				want = "not a permanent logged table"
+			case "disabled trigger":
+				ddl = "ALTER TABLE " + c.source + " DISABLE TRIGGER " + trigger
+			case "partial trigger":
+				ddl = "CREATE OR REPLACE TRIGGER " + trigger + " AFTER INSERT ON " + c.source + " FOR EACH ROW EXECUTE FUNCTION " + c.function + "()"
+			}
+			if _, err := c.conn.Exec(ctx, ddl); err != nil {
+				t.Fatal(err)
+			}
+			plan := copyPlan{changes: c}
+			err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error { return plan.reconcile(ctx, tx) })
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("expected %s at cutover, got %v", want, err)
+			}
+		})
+	}
+}

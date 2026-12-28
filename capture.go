@@ -55,12 +55,22 @@ func (c *capture) count(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+func (c *capture) state(ctx context.Context, tx pgx.Tx) (present, active bool, err error) {
+	// PostgreSQL tgtype bits for AFTER INSERT OR UPDATE OR DELETE FOR EACH ROW.
+	const rowChanges = 1 | 4 | 8 | 16
+	err = tx.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL, EXISTS (
+ SELECT FROM pg_catalog.pg_trigger WHERE tgrelid=to_regclass($2) AND tgname=$3
+ AND tgfoid=to_regprocedure($4) AND tgenabled IN ('O','A')
+ AND tgtype=$5 AND tgqual IS NULL AND tgattr::text='')`, c.journal, c.source, c.trigger, c.function+"()", rowChanges).Scan(&present, &active)
+	return
+}
+
 func (c *capture) start(ctx context.Context, durableID string, mode captureMode) error {
 	name := "graft_changes_" + bson.NewObjectID().Hex()
 	if durableID != "" {
 		name = "graft_changes_" + durableID
 	}
-	c.trigger = pgx.Identifier{name}.Sanitize()
+	c.trigger = name
 	c.journal = pgx.Identifier{"public", name}.Sanitize()
 	c.function = "pg_temp.graft_changed"
 	if durableID != "" {
@@ -72,10 +82,7 @@ func (c *capture) start(ctx context.Context, durableID string, mode captureMode)
 	keep := durableID != "" && mode != captureCleanup
 	err := pgx.BeginFunc(ctx, c.conn, func(tx pgx.Tx) error {
 		if durableID != "" {
-			var present, active bool
-			err := tx.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL, EXISTS (
- SELECT FROM pg_trigger WHERE tgrelid=to_regclass($2) AND tgname=$3
- AND tgfoid=to_regprocedure($4) AND tgenabled IN ('O','A'))`, c.journal, c.source, name, c.function+"()").Scan(&present, &active)
+			present, active, err := c.state(ctx, tx)
 			if err != nil {
 				return err
 			}
@@ -98,7 +105,7 @@ func (c *capture) start(ctx context.Context, durableID string, mode captureMode)
  INSERT INTO `+c.journal+` VALUES (doc#>>'{$s,p,_id,t}',doc->>'_id');
  RETURN NULL;
  END $$;
- CREATE TRIGGER `+c.trigger+` AFTER INSERT OR UPDATE OR DELETE ON `+c.source+`
+ CREATE TRIGGER `+pgx.Identifier{c.trigger}.Sanitize()+` AFTER INSERT OR UPDATE OR DELETE ON `+c.source+`
  FOR EACH ROW EXECUTE FUNCTION `+c.function+`()`)
 		return err
 	})
@@ -120,7 +127,7 @@ func (c *capture) close() error {
 	if c.keep {
 		return nil
 	}
-	_, err := c.conn.Exec(ctx, "DROP TRIGGER IF EXISTS "+c.trigger+" ON "+c.source+"; DROP FUNCTION "+c.function+"(); DROP TABLE "+c.journal)
+	_, err := c.conn.Exec(ctx, "DROP TRIGGER IF EXISTS "+pgx.Identifier{c.trigger}.Sanitize()+" ON "+c.source+"; DROP FUNCTION "+c.function+"(); DROP TABLE "+c.journal)
 	return err
 }
 
@@ -147,8 +154,19 @@ func (p copyPlan) reconcile(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 	c.lock = lock
-	if _, err := lock.Exec(ctx, "LOCK TABLE "+c.source+" IN SHARE MODE"); err != nil {
+	if _, err := lock.Exec(ctx, "LOCK TABLE "+c.source+", "+c.journal+" IN SHARE MODE"); err != nil {
 		return err
+	}
+	// The initial copy can run for hours. Recheck after locking both tables.
+	if err := requireWAL(ctx, lock.Conn(), c.source, c.journal); err != nil {
+		return fmt.Errorf("source cutover: %w", err)
+	}
+	present, active, err := c.state(ctx, lock)
+	if err != nil {
+		return err
+	}
+	if !present || !active {
+		return fmt.Errorf("missing or inconsistent capture %s", c.journal)
 	}
 	rows, err := lock.Query(ctx, "SELECT DISTINCT kind,value FROM "+c.journal)
 	if err != nil {
