@@ -12,3 +12,16 @@ buttons.forEach((button, index) => button.addEventListener('click', () => {
   hint.textContent = examples[index][1]
   command.dispatchEvent(new Event('change'))
 }))
+
+const verdict = document.querySelector('.verdict')
+const toggle = verdict.querySelector('button')
+const originalQty = Number(document.querySelector('#source-qty').textContent)
+toggle.hidden = false
+toggle.addEventListener('click', () => {
+  const mismatch = verdict.closest('.scene').toggleAttribute('data-mismatch')
+  const quantity = mismatch ? originalQty + 1 : originalQty
+  document.querySelector('#row-qty').textContent = quantity
+  document.querySelector('#copied-qty').textContent = quantity
+  verdict.querySelector('output').textContent = mismatch ? '× Publish blocked' : '✓ Values match'
+  toggle.textContent = mismatch ? 'Reset example' : 'Change qty'
+})

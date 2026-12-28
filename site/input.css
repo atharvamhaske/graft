@@ -211,3 +211,50 @@
     }
   }
 }
+
+@layer components {
+  .walkthrough {
+    @apply mt-8 grid gap-9 lg:grid-cols-3 lg:gap-6;
+    counter-reset: step;
+  }
+  .walkthrough li { counter-increment: step; }
+  .walkthrough h3 {
+    @apply mt-5 flex items-center gap-3 text-lg font-semibold tracking-tight;
+  }
+  .walkthrough h3::before {
+    content: counter(step, decimal-leading-zero);
+    @apply font-mono text-sm font-medium text-accent;
+  }
+  .walkthrough p { @apply mt-2 max-w-prose text-[15px] leading-relaxed text-muted; }
+  .walkthrough p a { @apply underline decoration-zinc-300 underline-offset-4 hover:text-accent; }
+  .scene {
+    @apply relative grid h-60 place-items-center rounded-2xl border border-line px-4;
+    background: radial-gradient(#5951bf20 .9px, transparent 1px) center / 10px 10px, linear-gradient(#fafafe,#f3f3fd);
+    box-shadow: inset 0 1px white, inset 0 2px 6px #29235406;
+  }
+  .scene figure {
+    @apply w-full max-w-[300px] overflow-hidden rounded-xl border border-black/10 bg-white text-sm;
+    box-shadow: 0 1px 2px #2720500d, 0 4px 8px -4px #27205017, 0 14px 22px -12px #27205030;
+  }
+  .scene figcaption { @apply flex items-center gap-2 border-b border-line bg-zinc-50 px-4 py-3 font-medium; }
+  .scene figcaption > * { @apply font-mono text-accent; }
+  .scene pre { @apply px-4 py-3 text-[13px] leading-[1.65]; }
+  .scene b { @apply font-mono font-medium text-accent; }
+  .scene table { @apply w-full text-left text-[13px]; }
+  .scene :is(th,td) { @apply px-2 py-3 first:pl-4; }
+  .scene th { @apply border-b border-line font-medium; }
+  .scene small { @apply mt-1 block font-mono text-xs font-normal text-muted; }
+  .comparison { @apply grid grid-cols-2 divide-x divide-zinc-200 py-4 text-center text-xs text-muted; }
+  .comparison b { @apply mt-1 block text-xl; }
+  .verdict { @apply flex items-center justify-between gap-1 border-t border-line px-2 py-2 text-xs font-medium sm:px-3; }
+  .verdict output { @apply text-emerald-700; }
+  .verdict button { @apply rounded-lg border border-black/10 bg-white px-2 py-2 shadow-lift hover:bg-zinc-50 motion-safe:active:scale-95; }
+  .scene[data-mismatch] :is(output, #copied-qty) { @apply text-rose-700; }
+  @screen lg {
+    .walkthrough li + li .scene::before {
+      content: '→';
+      @apply absolute top-1/2 z-10 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-line bg-white text-lg text-accent shadow-lift;
+      left: -13px;
+    }
+  }
+}

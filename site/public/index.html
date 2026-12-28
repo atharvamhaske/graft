@@ -7,7 +7,7 @@
   <meta name="description" content="Move FerretDB collections to PostgreSQL with Graft. Keep the original BSON, map fields to SQL columns and verify every row before publication.">
   <link rel="icon" href="/graft.svg">
   <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=hero-mobile">
+  <link rel="stylesheet" href="/styles.css?v=orders">
 </head>
 <body class="bg-canvas font-sans text-ink antialiased selection:bg-indigo-100">
   <div class="page">
@@ -51,12 +51,59 @@
           <img src="/dashboard.png" width="3840" height="2160" fetchpriority="high" alt="Graft migration overview with run history, transfer paths and recent migrations on a local Kubernetes cluster">
         </a>
       </section>
-      <section id="how" class="border-t border-line py-14">
-        <h2 class="text-3xl font-medium tracking-tight">How it works</h2>
-        <ol class="mt-7 grid gap-6 text-[15px] leading-relaxed text-muted sm:grid-cols-3 [&>li]:border-t [&>li]:border-line [&>li]:pt-5 [&_h3]:mb-2 [&_h3]:font-semibold [&_h3]:text-ink [&_span]:mr-2 [&_span]:font-mono [&_span]:text-xs [&_span]:text-accent">
-          <li><h3><span>01</span>Copy</h3>Pause source writes. Copy directly to PostgreSQL or stage a snapshot in S3 for a later restore.</li>
-          <li><h3><span>02</span>Resume</h3>Enable batch checkpoints to save progress with each commit. After an interruption, rerun the same command.</li>
-          <li><h3><span>03</span>Verify</h3>Graft checks IDs, row counts, BSON, JSON and mapped values before publishing the new table in one transaction.</li>
+      <section id="how" aria-labelledby="how-title" class="border-t border-line py-12 sm:py-16">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 id="how-title" class="text-3xl font-semibold tracking-tight sm:text-4xl">How it works</h2>
+            <p class="mt-3 text-muted">Follow one order from FerretDB to PostgreSQL.</p>
+          </div>
+          <a href="/docs#fields" class="text-sm font-medium text-accent hover:underline">Field mapping guide →</a>
+        </div>
+        <ol class="walkthrough">
+          <li>
+            <div class="scene">
+              <figure>
+                <figcaption><span aria-hidden="true">{ }</span>shop.orders</figcaption>
+                <pre><code>{
+  "customer": <b>"Ada"</b>,
+  "qty": <b>3</b>,
+  "paid": <b>true</b>
+}</code></pre>
+              </figure>
+            </div>
+            <h3>Choose the fields</h3>
+            <p>Pause writes to the collection until verification finishes. Pick which fields become SQL columns. Graft keeps the original BSON too.</p>
+          </li>
+          <li>
+            <div class="scene">
+              <figure>
+                <figcaption><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 8h16M8 8v9"/></svg>orders_import</figcaption>
+                <table aria-label="Mapped order">
+                  <thead><tr><th>customer<small>text</small></th><th>qty<small>bigint</small></th><th>paid<small>boolean</small></th></tr></thead>
+                  <tbody><tr><td>Ada</td><td><b id="row-qty">3</b></td><td>true</td></tr></tbody>
+                </table>
+              </figure>
+            </div>
+            <h3>Copy the rows</h3>
+            <p>Graft streams orders into PostgreSQL. With <a href="/docs#resume">checkpoints enabled</a>, rerun the same command after an interruption to resume from the last saved batch.</p>
+          </li>
+          <li>
+            <div class="scene">
+              <figure>
+                <figcaption><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="m10 2 7 3v5q0 5-7 8-7-3-7-8V5Z M6.5 10l2.5 2.5 5-5"/></svg>Verification example</figcaption>
+                <div class="comparison">
+                  <div>Source qty <b id="source-qty">3</b></div>
+                  <div>Copied qty <b id="copied-qty">3</b></div>
+                </div>
+                <div class="verdict">
+                  <output aria-live="polite">✓ Values match</output>
+                  <button type="button" hidden>Change qty</button>
+                </div>
+              </figure>
+            </div>
+            <h3>Verify before publishing</h3>
+            <p>Graft checks row counts, IDs, BSON, JSON and mapped values. If even one quantity differs, the destination table stays unpublished.</p>
+          </li>
         </ol>
       </section>
       <section id="cli" class="border-t border-line py-14">
@@ -179,6 +226,6 @@
   <script src="/field.js"></script>
   <script src="/benchmarks.js"></script>
   <script src="/copy.js"></script>
-  <script src="/examples.js"></script>
+  <script src="/examples.js?v=orders"></script>
 </body>
 </html>
