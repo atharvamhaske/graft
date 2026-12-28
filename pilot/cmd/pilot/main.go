@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/trace"
 	"strings"
 	"syscall"
 	"time"
@@ -47,6 +48,18 @@ func execute(ctx context.Context) (err error) {
 	}
 	if mode == "serve" {
 		return serve(ctx)
+	}
+	if path := os.Getenv("PILOT_TRACE"); path != "" && (mode == "local" || mode == "sprite") {
+		var f *os.File
+		f, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, f.Close()) }()
+		if err = trace.Start(f); err != nil {
+			return err
+		}
+		defer trace.Stop()
 	}
 	return launch(ctx, mode)
 }

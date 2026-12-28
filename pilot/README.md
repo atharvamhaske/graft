@@ -60,6 +60,19 @@ make local
 
 Look for `verify` with `published: true`. Docker clones local volumes for recovery. The lab uses passwordless loopback connections on a trusted workstation and removes its containers, network and volumes on exit.
 
+### Trace a rehearsal
+
+Capture the five phases in the Pilot process. Child processes such as Graft have separate runtimes. Pilot refuses to overwrite an existing trace. Keep traces private.
+
+```sh
+dir=$(mktemp -d)
+PILOT_TRACE="$dir/run.trace" bin/pilot local
+gofunc inspect "$dir/run.trace" > "$dir/run.json"
+go tool trace "$dir/run.trace"
+```
+
+[GoFunc](https://github.com/atharvamhaske/gofunc) exports the events as JSON. In Go’s trace viewer, open the `pilot.rehearsal` task to inspect each phase.
+
 ## Inspect a run
 
 Run `bin/pilot serve` from the same directory and open [the dashboard](http://127.0.0.1:8080). Follow the latest run or select a saved report from `.pilot/`. Expand phases, pause updates, copy the verified digest, download the selected JSON or check the dashboard process for credential-like variable names. The check never displays values.
@@ -99,9 +112,13 @@ bin/pilot witness 87f475ebd41a.zip "github/${GITHUB_CONNECTION_ID:?}" atharvamha
 bin/pilot witness 87f475ebd41a.zip "gitlab/${GITLAB_CONNECTION_ID:?}" "${GITLAB_PROJECT:?}" "$rev"
 ```
 
+### Optional spoken verdict
+
+On a Sprite with a Deepgram connection, set `PILOT_DEEPGRAM_ROUTE` to `deepgram/<connection-id>` and run `bin/pilot brief audit.zip report.json verdict.mp3`. Witness checks the audit before sending a fixed summary for speech synthesis. This path has fixture tests only. Live requests may cost money.
+
 ### Manual verification
 
-On the [replay page](https://graft-db.pages.dev/pilot#audit), choose `Verify ZIP` to compare the download with the recorded SHA-256. The local dashboard also lets you change one byte in memory to see a mismatch.
+On the [replay page](https://graft-db.pages.dev/pilot#audit), choose `Verify ZIP` to compare the download with the recorded SHA-256. Supported browsers also check the Ed25519 signature and all five file hashes, then combine the 1,000 ordered row hashes and compare the digest with the report. Choose `Change a byte` to test a copy in memory.
 
 To verify the published run independently, use OpenSSL 3, curl, unzip and shasum. The first check pins the ZIP to this README. The next two verify the Ed25519 signature and every file in the signed manifest.
 

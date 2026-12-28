@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"runtime/trace"
 	"time"
 )
 
@@ -34,12 +35,16 @@ type Run func(context.Context, string) (Evidence, error)
 type Record func(Evidence) error
 
 func Rehearse(ctx context.Context, run Run, record Record) error {
+	ctx, task := trace.NewTask(ctx, "pilot.rehearsal")
+	defer task.End()
 	for _, phase := range []string{"checkpoint", "fork", "fault", "restore", "verify"} {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		start := time.Now()
+		region := trace.StartRegion(ctx, "pilot."+phase)
 		event, err := run(ctx, phase)
+		region.End()
 		if err != nil {
 			return fmt.Errorf("%s: %w", phase, err)
 		}
