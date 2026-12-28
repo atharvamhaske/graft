@@ -5,3 +5,20 @@ A personal agent for rehearsing a FerretDB migration in isolation. It tests whet
 Built for Fly.io Hack-mas 2026. Pilot is a separate project. The migration engine predates the event and is pinned to [c5c7a4e](https://github.com/atharvamhaske/graft/tree/c5c7a4e93171bd79be40699ec65b3caa33830d7c).
 
 Use disposable fixtures only. Never connect the fault injector to a production database.
+
+## Reproduce locally
+
+With Go 1.27.4, Make and Docker installed, run from the repository root.
+
+```sh
+docker pull postgres:16
+docker pull ghcr.io/ferretdb/ferretdb:1.24.0
+make test
+make local
+```
+
+Pilot seeds 1,000 orders. It stops FerretDB and PostgreSQL, clones the database volume, and runs four Graft workers. A disposable PostgreSQL trigger changes order 42's quantity from 3 to 4. Pilot checks the actual mismatch, staged quantity and absence of the destination table. Only that failure permits recovery.
+
+A second clone starts from the clean baseline. Pilot reruns Graft and independently checks all 1,000 source and destination BSON hashes and mapped values. The digest covers the concatenated binary SHA-256 row hashes in ID order. Watch for a final `verify` event with `published: true`.
+
+Local events carry `backend: local-docker`. They demonstrate filesystem recovery on Docker volumes. They do not certify a Fly Sprite run. The lab uses loopback ports with no database password, so run it on a trusted workstation. Pilot removes its containers, network and volumes on exit.

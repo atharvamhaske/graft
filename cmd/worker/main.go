@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atharvamhaske/graft-agent/internal/trial"
 	"github.com/jackc/pgx/v5"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -25,15 +26,6 @@ import (
 var faultSQL string
 
 const total = 1000
-
-type result struct {
-	Phase     string `json:"phase"`
-	Rows      int    `json:"rows"`
-	Published bool   `json:"published"`
-	Diagnosis string `json:"diagnosis,omitempty"`
-	Digest    string `json:"digest,omitempty"`
-	Millis    int64  `json:"elapsed_ms"`
-}
 
 func main() {
 	if len(os.Args) != 2 {
@@ -65,8 +57,8 @@ func local(raw, scheme string) bool {
 	return scheme == "mongodb" && u.User == nil && u.Path == ""
 }
 
-func run(ctx context.Context, phase string) (result, error) {
-	r := result{Phase: phase}
+func run(ctx context.Context, phase string) (trial.Evidence, error) {
+	r := trial.Evidence{Phase: phase}
 	pg, uri := os.Getenv("DATABASE_URL"), os.Getenv("FERRETDB_URI")
 	if !local(pg, "postgres") || !local(uri, "mongodb") {
 		return r, errors.New("only local, credential-free pilot fixtures are allowed")
@@ -138,7 +130,7 @@ func run(ctx context.Context, phase string) (result, error) {
 		return r, err
 	}
 	if phase == "fault" {
-		const diagnostic = `column "qty" mismatch for ID 102a000000`
+		const diagnostic = trial.Mismatch
 		if runErr == nil || !strings.Contains(string(log), diagnostic) || r.Published {
 			return r, fmt.Errorf("unexpected fault result %v published=%v: %s", runErr, r.Published, log)
 		}
