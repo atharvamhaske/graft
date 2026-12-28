@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -139,4 +140,29 @@ func TestDistributedResume(t *testing.T) {
 	if _, _, err := migrate(ctx, "graft_test", name, name, "qty:text"); err == nil || !strings.Contains(err.Error(), "completion mismatch") {
 		t.Fatalf("late worker accepted different mapping: %v", err)
 	}
+}
+
+func TestRangePolling(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var backoff rangeBackoff
+		for _, upper := range []time.Duration{250, 500, 1000, 2000, 2000, 250} {
+			if upper == 250 {
+				backoff.reset()
+			}
+			start := time.Now()
+			if err := backoff.wait(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			maxDelay := upper * time.Millisecond
+			if d := time.Since(start); d < maxDelay/2 || d > maxDelay {
+				t.Fatalf("waited %s, want %s to %s", d, maxDelay/2, maxDelay)
+			}
+		}
+		start := time.Now()
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(time.Millisecond, cancel)
+		if err := backoff.wait(ctx); err != context.Canceled || time.Since(start) != time.Millisecond {
+			t.Fatalf("cancellation took %s, error %v", time.Since(start), err)
+		}
+	})
 }

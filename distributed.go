@@ -4,26 +4,37 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
-func pollRanges(ctx context.Context) error {
+type rangeBackoff struct{ ceiling time.Duration }
+
+func (b *rangeBackoff) reset() { b.ceiling = 0 }
+
+func (b *rangeBackoff) wait(ctx context.Context) error {
+	b.ceiling = min(max(2*b.ceiling, 250*time.Millisecond), 2*time.Second)
+	delay := b.ceiling/2 + rand.N(b.ceiling/2)
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-time.After(250 * time.Millisecond):
+	case <-time.After(delay):
 		return nil
 	}
 }
 
 func waitRanges(ctx context.Context, conn *pgx.Conn, target string, planned int) (int64, error) {
+	var backoff rangeBackoff
+	var previous int64
+	var completed int
 	for {
 		var copied int64
-		var done, consistent bool
-		err := conn.QueryRow(ctx, `SELECT coalesce(sum(copied),0),coalesce(bool_and(done),false),count(*)=$2
+		var done int
+		var consistent bool
+		err := conn.QueryRow(ctx, `SELECT coalesce(sum(copied),0),count(*) FILTER (WHERE done),count(*)=$2
  FROM public.graft_ranges WHERE target=$1`, target, planned).Scan(&copied, &done, &consistent)
 		if err != nil {
 			return 0, err
@@ -31,10 +42,14 @@ func waitRanges(ctx context.Context, conn *pgx.Conn, target string, planned int)
 		if !consistent {
 			return 0, fmt.Errorf("inconsistent range checkpoints for %q", target)
 		}
-		if done {
+		if done == planned {
 			return copied, nil
 		}
-		if err := pollRanges(ctx); err != nil {
+		if copied != previous || done != completed {
+			backoff.reset()
+			previous, completed = copied, done
+		}
+		if err := backoff.wait(ctx); err != nil {
 			return 0, err
 		}
 	}
@@ -42,10 +57,16 @@ func waitRanges(ctx context.Context, conn *pgx.Conn, target string, planned int)
 
 func (p copyPlan) work(ctx context.Context, conn *pgx.Conn, target string, signature []byte) (int64, int64, error) {
 	var count, size int64
+	var backoff rangeBackoff
+	var pending int
 	for {
 		stage, parts, finished, err := pendingRanges(ctx, conn, target, signature)
 		if err != nil || finished {
 			return count, size, err
+		}
+		if len(parts) != pending {
+			backoff.reset()
+			pending = len(parts)
 		}
 		claimed := false
 		for _, part := range parts {
@@ -79,8 +100,10 @@ func (p copyPlan) work(ctx context.Context, conn *pgx.Conn, target string, signa
 				break
 			}
 		}
-		if !claimed {
-			if err := pollRanges(ctx); err != nil {
+		if claimed {
+			backoff.reset()
+		} else {
+			if err := backoff.wait(ctx); err != nil {
 				return count, size, err
 			}
 		}
