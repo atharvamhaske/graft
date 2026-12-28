@@ -36,6 +36,7 @@ type migrationSpec struct {
 	Mappings   []string `json:"mappings"`
 	BatchRows  int64    `json:"batchRows"`
 	Workers    int64    `json:"workers"`
+	Reader     string   `json:"reader"`
 	Online     bool     `json:"online"`
 }
 
@@ -150,7 +151,14 @@ func workerJob(m *unstructured.Unstructured, name, image string) (*unstructured.
 	if spec.Workers == 0 {
 		spec.Workers = 1
 	}
+	if spec.Reader == "" {
+		spec.Reader = "wire"
+	}
+	if spec.Reader != "wire" && (spec.Reader != "postgres" || !spec.Online) {
+		return nil, fmt.Errorf("reader must be wire or, for online copies, postgres")
+	}
 	env := []core.EnvVar{
+		{Name: "GRAFT_READER", Value: spec.Reader},
 		{Name: "GRAFT_BATCH_ROWS", Value: strconv.FormatInt(spec.BatchRows, 10)},
 		{Name: "GRAFT_WORKERS", Value: strconv.FormatInt(spec.Workers, 10)},
 	}

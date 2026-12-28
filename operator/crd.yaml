@@ -30,7 +30,10 @@ spec:
               x-kubernetes-validations:
                 - rule: self == oldSelf
                   message: Create a new migration to change the spec
+                - rule: "self.reader != 'postgres' || self.online"
+                  message: The postgres reader requires online capture
               properties:
+                reader: {type: string, enum: [wire, postgres], default: wire}
                 database: {type: string, minLength: 1, maxLength: 63}
                 collection: {type: string, minLength: 1, maxLength: 255}
                 table: {type: string, minLength: 1, maxLength: 63}

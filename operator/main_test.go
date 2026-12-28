@@ -87,6 +87,7 @@ func TestWorkerSettings(t *testing.T) {
 	for _, online := range []bool{false, true} {
 		spec := map[string]any{"database": "shop", "collection": "orders", "table": "orders_copy", "batchRows": int64(50)}
 		if online {
+			spec["reader"] = "postgres"
 			spec["online"] = true
 			spec["workers"] = int64(4)
 		}
@@ -108,17 +109,26 @@ func TestWorkerSettings(t *testing.T) {
 		}
 		source, ok := env["GRAFT_SOURCE_PG"]
 		if !online {
-			if ok || env["GRAFT_WORKERS"].Value != "1" {
+			if env["GRAFT_READER"].Value != "wire" || ok || env["GRAFT_WORKERS"].Value != "1" {
 				t.Fatal("expected one offline worker without backend credentials")
 			}
 			continue
 		}
-		if env["GRAFT_WORKERS"].Value != "4" || !ok || source.ValueFrom == nil || source.ValueFrom.SecretKeyRef == nil {
+		if env["GRAFT_READER"].Value != "postgres" || env["GRAFT_WORKERS"].Value != "4" || !ok || source.ValueFrom == nil || source.ValueFrom.SecretKeyRef == nil {
 			t.Fatal("missing parallel capture configuration")
 		}
 		ref := source.ValueFrom.SecretKeyRef
 		if ref.Name != "graft-connections" || ref.Key != "GRAFT_SOURCE_PG" || source.Value != "" {
 			t.Fatal("unexpected source credential reference")
+		}
+	}
+}
+
+func TestInvalidReader(t *testing.T) {
+	for _, spec := range []map[string]any{{"reader": "postgres"}, {"reader": "bad", "online": true}} {
+		m := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
+		if _, err := workerJob(m, "job", "worker:test"); err == nil {
+			t.Errorf("accepted %v", spec)
 		}
 	}
 }

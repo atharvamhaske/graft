@@ -26,6 +26,8 @@ For PostgreSQL-backed FerretDB 1.24 only, review the [source permissions and cut
   online: true
 ```
 
+Add `reader: postgres` under `spec` to stream the initial ranges directly from PostgreSQL. This requires `online: true`. The default reader is `wire`. Verification always reads through FerretDB. Keep the reader unchanged across retries.
+
 Only online Jobs receive the source PostgreSQL URL. They install a trigger and journal on the source. Both persist across failed attempts and deletion of the Kubernetes resource. Monitor source storage until publication and cleanup. Final verification blocks writes. Stop application writes before switching databases.
 
 ## Run and inspect
