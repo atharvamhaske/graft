@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"flag"
 	"math"
 	"math/rand/v2"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 	"testing"
 	"time"
 
@@ -71,7 +74,9 @@ func TestDatabaseShard(t *testing.T) {
 		t.Fatal("set both test database connections")
 	}
 	coll, conn := integrationSource(t)
-	ctx, name := t.Context(), coll.Name()
+	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	name := coll.Name()
 	t.Logf("index=%d collection=%s ids=[%d,%d)", index, name, first, end)
 	template := streamDocument(t)
 	for id := first; id < end; {
@@ -93,10 +98,24 @@ func TestDatabaseShard(t *testing.T) {
 	}
 	elapsed := time.Since(start)
 	table := pgx.Identifier{"public", name}.Sanitize()
-	defer cleanupSQL(t, conn, "DROP TABLE "+table)
-	if os.Getenv("GRAFT_BATCH_ROWS") != "" {
-		defer cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
-	}
+	defer func() {
+		// Cancelling a streaming query can close its connection.
+		if conn.IsClosed() {
+			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			db, err := pgx.ConnectConfig(cleanup, conn.Config())
+			if err != nil {
+				t.Errorf("reconnect for cleanup: %v", err)
+				return
+			}
+			defer closeResource(db.Close)
+			conn = db
+		}
+		cleanupSQL(t, conn, "DROP TABLE "+table)
+		if os.Getenv("GRAFT_BATCH_ROWS") != "" {
+			cleanupSQL(t, conn, "DELETE FROM public.graft_completions WHERE target=$1", name)
+		}
+	}()
 	if n != end-first || size != target {
 		t.Fatalf("copied %d rows and %d BSON bytes", n, size)
 	}
