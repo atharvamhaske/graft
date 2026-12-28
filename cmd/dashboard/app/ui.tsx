@@ -6,15 +6,16 @@ import { useEffect, useRef } from 'react'
 
 export const cn = (...values: ClassValue[]) => twMerge(clsx(values))
 export const button = cva(
-  'inline-flex shrink-0 items-center justify-center gap-2 rounded-lg text-sm font-medium transition-[background-color,transform] duration-150 ease-snap active:scale-[.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-offset-2 disabled:opacity-50',
+  'inline-flex shrink-0 items-center justify-center gap-2 rounded-[10px] text-sm font-medium transition-[background-color,transform] duration-150 ease-snap active:scale-[.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-offset-2 disabled:opacity-50',
   {
     variants: {
       tone: {
-        solid: 'bg-ink text-white border border-black shadow-control hover:bg-zinc-700',
-        border: 'border border-line bg-white shadow-control hover:bg-zinc-50',
+        solid:
+          'bg-ink text-white border border-black shadow-control hover:bg-zinc-700 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2',
+        border: 'border border-line bg-white shadow-control hover:bg-zinc-100',
         ghost: 'hover:bg-zinc-100 text-muted hover:text-ink',
       },
-      size: { sm: 'h-9 px-3 text-[13px]', base: 'h-10 px-4', icon: 'size-9' },
+      size: { sm: 'h-9 px-3 text-sm', base: 'h-10 px-4', icon: 'size-9' },
     },
     defaultVariants: { tone: 'border', size: 'base' },
   },

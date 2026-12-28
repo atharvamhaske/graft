@@ -8,7 +8,8 @@ module.exports = {
         mono: ['var(--font-geist-mono)', 'monospace'],
       },
       colors: {
-        canvas: '#fafafa',
+        canvas: '#f5f5f7',
+        rail: '#ededf0',
         ink: '#18181b',
         muted: '#57575f',
         line: '#e2e2e5',

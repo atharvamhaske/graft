@@ -119,7 +119,7 @@ export function Runs({
     )
   })
   return (
-    <section>
+    <section className="pt-3">
       <div className="mb-3.5 flex flex-wrap items-center gap-2">
         <h2 className="mr-auto max-sm:w-full text-[17px] font-semibold tracking-tight">
           {title}
@@ -155,7 +155,7 @@ export function Runs({
       <div className="overflow-hidden rounded-xl border border-line">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-zinc-50 text-[13px] text-muted">
+            <thead className="bg-canvas text-[13px] text-muted">
               <tr>
                 {['Migration', 'Source → Destination', 'Status', 'Duration', 'Created', ''].map((s, i) => (
                   <th
@@ -191,7 +191,7 @@ export function Runs({
                           open(run.Name)
                         }}
                       >
-                        <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-line text-zinc-600 max-sm:hidden">
+                        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-canvas text-zinc-600 max-sm:hidden">
                           <Icon size={14} />
                         </span>
                         <span className="break-words [overflow-wrap:anywhere]">{run.Name}</span>

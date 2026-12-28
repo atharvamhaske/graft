@@ -8,16 +8,15 @@ import {
   CheckCheck,
   ChevronRight,
   Database,
-  FolderSync,
-  HardDrive,
+  PackageOpen,
+  Archive,
   History,
-  LayoutGrid,
-  LoaderCircle,
+  Layers,
+  Activity,
   Menu,
   PanelLeft,
-  Plus,
+  Play,
   RefreshCw,
-  Server,
   Timer,
   X,
   type LucideIcon,
@@ -28,9 +27,9 @@ import { Details, Runs } from './runs'
 import { Dialog, Select, button, cn } from './ui'
 
 const views = [
-  ['Overview', LayoutGrid],
-  ['Migrations', FolderSync],
-  ['Snapshots', HardDrive],
+  ['Overview', Layers],
+  ['Migrations', PackageOpen],
+  ['Snapshots', Archive],
   ['Retries', History],
 ] as const
 type View = (typeof views)[number][0]
@@ -45,24 +44,19 @@ function Metrics({ runs }: { runs: Run[] }) {
   const median = times.length ? (times[mid] + times[(times.length - 1) >> 1]) / 2 : null
   const stats: [string, number | string, LucideIcon][] = [
     ['Total migrations', runs.length, Boxes],
-    ['Running', runs.filter((r) => r.Phase === 'Running').length, LoaderCircle],
+    ['Running', runs.filter((r) => r.Phase === 'Running').length, Activity],
     ['Succeeded', runs.filter((r) => r.Phase === 'Succeeded').length, CheckCheck],
     ['Median duration', elapsed(median), Timer],
   ]
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-3">
       {stats.map(([label, value, Icon]) => (
-        <div
-          key={label}
-          className="relative flex items-center justify-between gap-2 overflow-hidden rounded-xl border border-line px-4 py-4 sm:px-5 lg:px-4 xl:px-5 shadow-sm shadow-black/[.025]"
-        >
-          <div>
-            <p className="text-sm font-medium text-muted">{label}</p>
-            <p className="mt-1 text-[32px] font-semibold leading-9 tracking-[-.05em] tabular-nums">{value}</p>
-          </div>
-          <div className="hidden size-10 place-items-center rounded-xl border border-line bg-canvas text-zinc-600 sm:grid lg:hidden xl:grid">
-            <Icon size={21} strokeWidth={1.6} />
-          </div>
+        <div key={label} className="rounded-xl bg-canvas px-3 py-4 sm:px-5 lg:px-4 xl:px-5">
+          <p className="flex items-center gap-2 text-sm font-medium text-muted max-[380px]:min-h-10">
+            <Icon className="shrink-0 max-[380px]:hidden" size={17} strokeWidth={1.7} />
+            {label}
+          </p>
+          <p className="mt-2 text-[32px] font-semibold leading-9 tracking-[-.04em] tabular-nums">{value}</p>
         </div>
       ))}
     </div>
@@ -153,9 +147,9 @@ export default function Page() {
     Retries: 'Runs with failed pods',
   }
   const sidebar = (
-    <div className="flex h-full flex-col bg-canvas">
-      <div className="flex h-16 items-center justify-between px-5">
-        <img width="98" height="30" src="/logo.svg" alt="Graft" />
+    <div className="flex min-h-full flex-col bg-rail">
+      <div className="flex h-20 items-center justify-between px-5">
+        <img width="108" height="33" src="/logo.svg" alt="Graft" />
         <button
           aria-label="Close navigation"
           className={cn(button({ tone: 'ghost', size: 'icon' }), 'lg:hidden')}
@@ -164,21 +158,8 @@ export default function Page() {
           <X size={17} />
         </button>
       </div>
-      <div className="mx-3.5 mb-7 mt-2 flex items-center gap-2.5 rounded-lg border border-line bg-white p-2.5 shadow-control">
-        <span className="grid size-8 shrink-0 place-items-center rounded-md bg-zinc-100">
-          <Server size={17} />
-        </span>
-        <div className="min-w-0">
-          <p className="truncate font-medium" title={data?.Context}>
-            {data?.Context || 'Kubernetes'}
-          </p>
-          <p className="truncate text-[13px] text-muted">{data?.Namespace || 'Connecting'}</p>
-        </div>
-      </div>
       <nav className="px-3">
-        <p className="mb-2 px-2.5 text-[12px] font-semibold uppercase tracking-[.06em] text-muted">
-          Workspace
-        </p>
+        <p className="mb-2 px-2.5 text-[13px] font-medium text-muted">Workspace</p>
         <div className="relative isolate">
           <div
             aria-hidden
@@ -192,10 +173,10 @@ export default function Page() {
               aria-current={view === label ? 'page' : undefined}
               className={cn(
                 'mb-1 flex h-10 w-full items-center gap-3 rounded-lg px-2.5 font-medium transition-colors duration-150 motion-reduce:transition-none',
-                view === label ? 'text-ink [&>svg]:text-accent' : 'text-zinc-600 hover:bg-zinc-100',
+                view === label ? 'text-ink [&>svg]:text-accent' : 'text-zinc-600 hover:bg-white/60',
               )}
             >
-              <Icon size={17} strokeWidth={1.7} />
+              <Icon size={19} strokeWidth={1.65} />
               {label}
               {label === 'Retries' && runs.some((r) => r.Failed > 0) && (
                 <span className="ml-auto rounded border border-line bg-white px-1.5 text-[13px] tabular-nums">
@@ -207,9 +188,7 @@ export default function Page() {
         </div>
       </nav>
       <div className="mt-5 px-3">
-        <p className="mb-2 px-2.5 text-[12px] font-semibold uppercase tracking-[.06em] text-muted">
-          Resources
-        </p>
+        <p className="mb-2 px-2.5 text-[13px] font-medium text-muted">Resources</p>
         {(
           [
             ['Documentation', BookOpen, docs + '#readme'],
@@ -222,15 +201,16 @@ export default function Page() {
             href={url}
             target="_blank"
             rel="noreferrer"
-            className="flex h-9 items-center gap-3 rounded-lg px-2.5 text-zinc-600 hover:bg-zinc-100"
+            className="flex h-9 items-center gap-3 rounded-lg px-2.5 text-zinc-600 hover:bg-white/60"
           >
-            <Icon size={17} strokeWidth={1.7} />
+            <Icon size={19} strokeWidth={1.65} />
             {label}
             <ArrowUpRight size={13} className="ml-auto text-zinc-400" />
           </a>
         ))}
       </div>
       <div className="mt-auto px-5 py-5">
+        {' '}
         <p className="flex items-center gap-2 border-t border-line pt-4 text-[13px] text-muted">
           <span
             className={cn(
@@ -244,7 +224,7 @@ export default function Page() {
     </div>
   )
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-rail lg:py-2 lg:pr-2">
       {mobile && (
         <button
           aria-label="Dismiss navigation"
@@ -254,7 +234,7 @@ export default function Page() {
       )}
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-40 w-[230px] overflow-auto border-r border-line',
+          'fixed inset-y-0 left-0 z-40 w-[230px] overflow-auto bg-rail',
           mobile ? 'max-lg:translate-x-0' : 'max-lg:-translate-x-full max-lg:invisible',
           collapsed ? 'lg:-translate-x-full lg:invisible' : 'lg:translate-x-0',
           'motion-safe:transition-[transform,visibility] motion-safe:duration-200 motion-safe:ease-snap',
@@ -264,11 +244,11 @@ export default function Page() {
       </aside>
       <div
         className={cn(
-          'motion-safe:transition-[margin] motion-safe:duration-200 motion-safe:ease-snap',
-          !collapsed && 'lg:ml-[230px]',
+          'min-h-screen lg:min-h-[calc(100vh-16px)] bg-white lg:rounded-2xl motion-safe:transition-[margin] motion-safe:duration-200 motion-safe:ease-snap',
+          collapsed ? 'lg:ml-2' : 'lg:ml-[230px]',
         )}
       >
-        <header className="flex h-[60px] items-center gap-3 border-b border-line px-4 sm:px-7">
+        <header className="flex h-[60px] items-center gap-3 px-4 sm:px-7 lg:px-8">
           <button
             aria-label="Toggle navigation"
             onClick={() =>
@@ -280,20 +260,25 @@ export default function Page() {
             <PanelLeft className="hidden lg:block" size={16} />
           </button>
           <span className="hidden h-4 w-px bg-line sm:block" />
-          <span className="hidden text-muted sm:inline">Workspace</span>
-          <ChevronRight className="hidden text-zinc-400 sm:block" size={14} />
+          <img width="20" height="20" src="/graft.svg" alt="Graft" className="lg:hidden" />
+          <span className="hidden text-muted lg:inline">Workspace</span>
+          <ChevronRight className="hidden text-zinc-400 lg:block" size={14} />
           <span className="font-medium">{view}</span>
           <div className="ml-auto flex items-center gap-2">
             <span className="mr-2 hidden text-[13px] tabular-nums text-muted sm:inline" aria-live="polite">
               {busy ? 'Updating…' : updated && 'Updated ' + updated}
             </span>
             <button
-              className={button({ size: 'icon' })}
+              className={cn(
+                button({ size: 'icon', tone: 'ghost' }),
+                'bg-canvas rounded-full hover:bg-zinc-200',
+              )}
+              title="Refresh status"
               aria-label="Refresh status"
               disabled={busy}
               onClick={() => setRefresh((x) => x + 1)}
             >
-              <RefreshCw size={14} className={cn(busy && 'motion-safe:animate-spin')} />
+              <RefreshCw size={16} className={cn(busy && 'motion-safe:animate-spin')} />
             </button>
             <Select
               label="Automatic refresh"
@@ -305,14 +290,23 @@ export default function Page() {
         </header>
         <main
           key={view}
-          className="motion-safe:animate-enter mx-auto max-w-[1600px] space-y-6 px-4 py-6 sm:px-7 lg:px-8"
+          className="motion-safe:animate-enter mx-auto max-w-[1600px] space-y-5 px-4 pb-6 pt-3 sm:px-7 lg:px-8"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-[24px] sm:text-[28px] font-semibold leading-tight tracking-[-.04em]">
-              {descriptions[view]}
-            </h1>
+            <div className="min-w-0 max-w-full">
+              <h1 className="text-[24px] sm:text-[28px] font-semibold leading-tight tracking-[-.04em]">
+                {descriptions[view]}
+              </h1>
+              {data && (
+                <p className="mt-1.5 text-sm text-muted break-words">
+                  Cluster <span className="font-medium text-ink">{data.Context}</span>{' '}
+                  <span className="mx-1 text-zinc-400">/</span> Namespace{' '}
+                  <span className="font-medium text-ink">{data.Namespace}</span>
+                </p>
+              )}
+            </div>
             <button className={button({ tone: 'solid' })} onClick={() => setLaunch(true)}>
-              <Plus size={16} />
+              <Play size={15} fill="currentColor" />
               Run sample
             </button>
           </div>
@@ -335,7 +329,7 @@ export default function Page() {
             </p>
           )}
           {data && (
-            <div className="space-y-6">
+            <div className="space-y-3">
               {view === 'Overview' && (
                 <>
                   <Metrics runs={runs} />

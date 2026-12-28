@@ -24,14 +24,14 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
   const selected = series.find((s) => s.name === highlight)
   let offset = 0
   return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.9fr)_minmax(315px,1fr)]">
-      <section className="min-w-0 rounded-xl border border-line px-5 pb-4 pt-4">
+    <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.9fr)_minmax(315px,1fr)]">
+      <section className="min-w-0 rounded-xl bg-canvas px-5 pb-4 pt-4">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <h2 className="text-[17px] font-semibold tracking-tight">Run history</h2>
           <div
             role="group"
             aria-label="Chart metric"
-            className="relative isolate grid grid-cols-2 rounded-lg bg-zinc-100 p-1 text-[13px] font-medium"
+            className="relative isolate grid grid-cols-2 rounded-lg bg-zinc-200/70 p-1 text-sm font-medium"
           >
             <span
               aria-hidden
@@ -44,7 +44,7 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
               <button
                 key={item}
                 aria-pressed={metric === item}
-                className="rounded-md px-2.5 py-1 text-muted hover:text-ink aria-pressed:text-ink"
+                className="rounded-md px-2.5 py-1.5 text-muted hover:text-ink aria-pressed:text-ink"
                 onClick={() => setMetric(item)}
               >
                 {item}
@@ -69,10 +69,10 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
                     patternUnits="userSpaceOnUse"
                     patternTransform="rotate(-38)"
                   >
-                    <path d="M0 0V5" stroke="#cbcbcf" strokeWidth="1.3" />
+                    <path d="M0 0V5" stroke="#c0c0c6" strokeWidth="1.3" />
                   </pattern>
                 </defs>
-                <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="#e4e4e7" />
+                <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="#dadade" />
                 <XAxis
                   dataKey="name"
                   axisLine={false}
@@ -120,7 +120,7 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
           )}
         </div>
       </section>
-      <section className="min-w-0 rounded-xl border border-line px-5 pb-5 pt-5">
+      <section className="min-w-0 rounded-xl bg-canvas px-5 pb-5 pt-5">
         <h2 className="text-[17px] font-semibold tracking-tight">Transfer paths</h2>
         <p className="mt-1 text-[13px] text-muted">Migrations by type</p>
         <div className="flex min-h-[186px] max-w-[410px] mx-auto flex-wrap items-center justify-around gap-4 pt-3">
@@ -166,7 +166,7 @@ export function Charts({ runs, filter }: { runs: Run[]; filter: (kind: string) =
                 onFocus={() => setHighlight(s.name)}
                 onBlur={() => setHighlight(null)}
                 onClick={() => filter(s.name)}
-                className="flex w-full items-center gap-2 rounded-md px-1.5 py-2 text-sm hover:bg-zinc-100 focus-visible:bg-zinc-100 motion-safe:transition-colors"
+                className="flex w-full items-center gap-2 rounded-md px-1.5 py-2 text-sm hover:bg-white focus-visible:bg-zinc-100 motion-safe:transition-colors"
               >
                 <svg width="10" height="10" aria-hidden>
                   <rect width="10" height="10" rx="3" fill={s.fill} />
