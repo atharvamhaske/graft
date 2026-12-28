@@ -19,6 +19,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"golang.org/x/sync/errgroup"
 )
 
 func main() {
@@ -446,40 +447,63 @@ func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Co
 		query += "," + pgx.Identifier{col.name}.Sanitize()
 	}
 	query += " FROM " + table.Sanitize() + " WHERE id=ANY($1::bytea[])"
-	encoder := newRowEncoder()
+	// Overlap source reads and hashing with one transaction-bound SQL consumer.
+	type checks struct {
+		keys    [][]byte
+		pending map[string][]any
+	}
+	batches := make(chan checks)
+	group, ctx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		defer close(batches)
+		encoder := newRowEncoder()
+		for {
+			keys := make([][]byte, 0, 1024)
+			pending := make(map[string][]any, cap(keys))
+			size := 0
+			for len(keys) < cap(keys) && size < 4<<20 && cursor.Next(ctx) {
+				raw := cursor.Current
+				row, err := encoder.documentRow(raw, cols...)
+				if err != nil {
+					return err
+				}
+				key := row[0].([]byte)
+				jsonHash := sha256.Sum256(row[1].([]byte))
+				rawHash := sha256.Sum256(raw)
+				row[1], row[2] = jsonHash[:], rawHash[:]
+				keys = append(keys, key)
+				pending[string(key)] = row
+				size += len(raw)
+			}
+			if err := cursor.Err(); err != nil {
+				return err
+			}
+			if len(keys) == 0 {
+				return nil
+			}
+			select {
+			case batches <- checks{keys, pending}:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	})
 	var checked int64
-	for {
-		keys := make([][]byte, 0, 1024)
-		pending := make(map[string][]any)
-		size := 0
-		for len(keys) < cap(keys) && size < 4<<20 && cursor.Next(ctx) {
-			raw := cursor.Current
-			row, err := encoder.documentRow(raw, cols...)
+	group.Go(func() error {
+		for batch := range batches {
+			rows, err := tx.Query(ctx, query, batch.keys)
 			if err != nil {
 				return err
 			}
-			key := row[0].([]byte)
-			jsonHash := sha256.Sum256(row[1].([]byte))
-			rawHash := sha256.Sum256(raw)
-			row[1], row[2] = jsonHash[:], rawHash[:]
-			keys = append(keys, key)
-			pending[string(key)] = row
-			size += len(raw)
+			if err := verifyRows(rows, batch.pending, cols); err != nil {
+				return err
+			}
+			checked += int64(len(batch.keys))
 		}
-		if err := cursor.Err(); err != nil {
-			return err
-		}
-		if len(keys) == 0 {
-			break
-		}
-		rows, err := tx.Query(ctx, query, keys)
-		if err != nil {
-			return err
-		}
-		if err := verifyRows(rows, pending, cols); err != nil {
-			return err
-		}
-		checked += int64(len(keys))
+		return ctx.Err()
+	})
+	if err := group.Wait(); err != nil {
+		return err
 	}
 	if checked != expected {
 		return fmt.Errorf("verified %d rows, expected %d", checked, expected)

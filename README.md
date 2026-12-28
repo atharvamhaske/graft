@@ -14,7 +14,7 @@ Optional `FIELD:TYPE` arguments add columns with the same names as top-level BSO
 
 The source needs list, count and read access. The destination needs permission to create tables in `public`. Graft streams rows through PostgreSQL COPY. By default, table creation, data and verification share a transaction. A failure before commit rolls back the table. If the connection drops during commit, check the destination before retrying. Existing tables are never replaced.
 
-Before publication Graft rereads the source in batches, matches each ID, checks SHA-256 digests of the raw BSON and canonical JSON, and compares each mapped value. This adds a full source read and PostgreSQL lookups. A mismatch stops publication.
+Before publication Graft rereads the source in batches, matches each ID, checks SHA-256 digests of the raw BSON and canonical JSON, and compares each mapped value. A Go producer reads and hashes the next batch while one SQL consumer checks the previous batch in the publishing transaction. An unbuffered channel limits read-ahead to one batch. Either side cancels the other on failure. A mismatch stops publication.
 
 Each row stores a BSON type byte followed by the encoded ID in `id`, canonical Extended JSON in `document`, and the original wire document in `raw_bson`. Large IDs can exceed PostgreSQL index limits.
 
@@ -85,3 +85,15 @@ GRAFT_BATCH_ROWS=2000 go test -run '^$' -bench '^BenchmarkMigration$' \
 The generator uses a fixed seed and inserts in bounded batches. `fixed` uses the specified binary payload size for every document. `mixed` makes every hundredth payload 16 times larger. Allow space for both databases, indexes and transaction logs. For long runs set an appropriate `-timeout`.
 
 Timing includes connection setup, copying, checkpointing and verification. It excludes seeding and cleanup. MB/s uses source BSON bytes. B/op measures cumulative Go allocations per migration, not peak memory. Use `-benchtime=3x` to repeat against the same dataset.
+
+To measure worker scaling on a disposable FerretDB 1.24 PostgreSQL backend, set all three test connection variables and run the same seeded workload at each worker count.
+
+```sh
+for workers in 1 2 4 8; do
+  echo "workers=$workers"
+  GRAFT_SOURCE_PG="${GRAFT_TEST_SOURCE_PG:?}" GRAFT_READER=postgres \
+    GRAFT_WORKERS=$workers GRAFT_BATCH_ROWS=2000 \
+    go test -run '^$' -bench '^BenchmarkMigration$' -benchtime=3x -benchmem \
+      -timeout=30m -graft.rows=120000 -graft.payload=8192 -graft.shape=mixed || break
+done
+```

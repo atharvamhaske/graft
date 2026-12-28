@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -281,5 +282,36 @@ func TestCanonicalRows(t *testing.T) {
 		if !bytes.Equal(row[1].([]byte), want) {
 			t.Fatalf("canonical JSON differs for %T", value)
 		}
+	}
+}
+
+func TestVerificationStopsOnFirstBadBatch(t *testing.T) {
+	coll, conn := integrationSource(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	docs := make([]any, 3072)
+	for i := range docs {
+		docs[i] = bson.D{{Key: "_id", Value: int32(i)}}
+	}
+	if _, err := coll.InsertMany(ctx, docs); err != nil {
+		t.Fatal(err)
+	}
+	table := pgx.Identifier{"public", coll.Name()}
+	if _, _, err := migrate(ctx, "graft_test", coll.Name(), coll.Name()); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Exec(t.Context(), "DROP TABLE "+table.Sanitize())
+	err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE "+table.Sanitize()+" SET raw_bson=''::bytea"); err != nil {
+			return err
+		}
+		return verify(ctx, tx, table, coll, nil, int64(len(docs)), nil)
+	})
+	if err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+		t.Fatalf("expected checksum mismatch, got %v", err)
+	}
+	var intact bool
+	if err := conn.QueryRow(ctx, "SELECT bool_and(length(raw_bson)>0) FROM "+table.Sanitize()).Scan(&intact); err != nil || !intact {
+		t.Fatalf("rollback: %v, %v", intact, err)
 	}
 }
