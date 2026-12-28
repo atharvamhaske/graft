@@ -666,7 +666,21 @@ func verifyStream(ctx context.Context, tx pgx.Tx, table pgx.Identifier, cols []c
 	for _, col := range cols {
 		query += "," + pgx.Identifier{col.name}.Sanitize()
 	}
-	query += " FROM " + table.Sanitize() + " WHERE id=ANY($1::bytea[])"
+	var partitioned bool
+	if err := tx.QueryRow(ctx, "SELECT relkind='p' FROM pg_catalog.pg_class WHERE oid=to_regclass($1)", table.Sanitize()).Scan(&partitioned); err != nil {
+		return err
+	}
+	query += " FROM " + table.Sanitize()
+	if partitioned {
+		// Compiling a plan per partition can dominate these short lookups.
+		if _, err := tx.Exec(ctx, "SET LOCAL jit=off"); err != nil {
+			return err
+		}
+		// Keep the lookup correlated so PostgreSQL can prune partitions per ID.
+		query = "SELECT matched.* FROM unnest($1::bytea[]) AS keys(lookup_id) CROSS JOIN LATERAL (" + query + " AS destination WHERE id=keys.lookup_id OFFSET 0) AS matched"
+	} else {
+		query += " WHERE id=ANY($1::bytea[])"
+	}
 	// Overlap source reads and hashing with one transaction-bound SQL consumer.
 	type checks struct {
 		keys    [][]byte

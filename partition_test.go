@@ -59,8 +59,14 @@ func TestPartitionedTarget(t *testing.T) {
 	if n, _, err := run(); err != nil || n != 0 {
 		t.Fatalf("completion retry: %d %v", n, err)
 	}
+	if _, err := conn.Exec(ctx, "UPDATE "+table+" SET qty=-1 WHERE qty=42"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(); err == nil || !strings.Contains(err.Error(), `column "qty" mismatch`) {
+		t.Fatalf("expected mapped value mismatch: %v", err)
+	}
 	t.Setenv("GRAFT_PARTITIONS", "4")
-	if _, _, err := run(); err == nil {
-		t.Fatal("changed partition count accepted")
+	if _, _, err := run(); err == nil || !strings.Contains(err.Error(), "matching completion record") {
+		t.Fatalf("changed partition count: %v", err)
 	}
 }
