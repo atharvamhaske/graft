@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -104,5 +106,55 @@ func TestStoreEndpoint(t *testing.T) {
 		if _, err := openStore(t.Context(), "snapshots"); err != nil {
 			t.Errorf("rejected %q: %v", endpoint, err)
 		}
+	}
+}
+
+func TestSnapshotUploadAfterGap(t *testing.T) {
+	var calls []string
+	var mu sync.Mutex
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls = append(calls, r.Method)
+		key := strings.TrimPrefix(r.URL.Path, "/snapshots/run/")
+		if r.Method == http.MethodPut {
+			if r.Header.Get("If-None-Match") != "*" {
+				t.Error("missing write precondition")
+			}
+			if key == "0000000000000002.chunk" {
+				w.WriteHeader(http.StatusPreconditionFailed)
+			}
+			return
+		}
+		if key == "0000000000000001.chunk" {
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, "<Error><Code>NoSuchKey</Code></Error>")
+			return
+		}
+		io.WriteString(w, "stored")
+	}))
+	defer server.Close()
+	t.Setenv("GRAFT_S3_ENDPOINT", server.URL)
+	t.Setenv("AWS_ACCESS_KEY_ID", "test")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+	t.Setenv("AWS_REGION", "us-east-1")
+	ctx := t.Context()
+	s, err := openSnapshot(ctx, "s3://snapshots/run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	upload := s.uploader()
+	for i := range int64(3) {
+		if err := upload(ctx, i, []byte("stored")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := upload(ctx, 2, []byte("edited")); err == nil {
+		t.Fatal("accepted a conflicting chunk beyond the gap")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got := strings.Join(calls, " "); got != "GET GET PUT PUT GET PUT GET" {
+		t.Fatalf("unexpected upload requests: %s", got)
 	}
 }

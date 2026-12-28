@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync/atomic"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -65,19 +66,27 @@ func nextFrame(data *[]byte) (bson.Raw, error) {
 
 func (s snapshot) key(i int64) string { return fmt.Sprintf("%s/%016d.chunk", s.prefix, i) }
 
-func (s snapshot) upload(ctx context.Context, i int64, data []byte) error {
-	key := s.key(i)
-	existing, err := s.store.get(ctx, key, maxDocument+sha256.Size)
-	if errors.Is(err, os.ErrNotExist) {
+// Compare the existing prefix on retries. After the first gap, rely on
+// conditional writes and compare any conflicts, including out-of-order chunks.
+func (s snapshot) uploader() func(context.Context, int64, []byte) error {
+	var gap atomic.Bool
+	return func(ctx context.Context, i int64, data []byte) error {
+		key := s.key(i)
+		if !gap.Load() {
+			existing, err := s.store.get(ctx, key, maxDocument+sha256.Size)
+			switch {
+			case errors.Is(err, os.ErrNotExist):
+				gap.Store(true)
+			case err != nil:
+				return err
+			case !bytes.Equal(existing, data):
+				return fmt.Errorf("chunk %d changed, use a new snapshot prefix", i)
+			default:
+				return nil
+			}
+		}
 		return s.store.put(ctx, key, data)
 	}
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(existing, data) {
-		return fmt.Errorf("chunk %d changed, use a new snapshot prefix", i)
-	}
-	return nil
 }
 
 func readSnapshot(ctx context.Context, db, collection string, ordered bool, consume func(context.Context, sourceCursor, int64) error) error {
@@ -137,12 +146,13 @@ func (s snapshot) write(ctx context.Context, cursor sourceCursor, m *manifest, c
 	digest := sha256.New()
 	group, work := errgroup.WithContext(ctx)
 	group.SetLimit(4)
+	upload := s.uploader()
 	var chunk []byte
 	flush := func() {
 		data, i := chunk, m.Chunks
 		sum := sha256.Sum256(data)
 		digest.Write(sum[:])
-		group.Go(func() error { return s.upload(work, i, append(data, sum[:]...)) })
+		group.Go(func() error { return upload(work, i, append(data, sum[:]...)) })
 		m.Chunks++
 		chunk = nil
 	}

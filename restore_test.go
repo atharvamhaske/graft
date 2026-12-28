@@ -135,6 +135,7 @@ func checkRestoreResume(t *testing.T, count int) {
 	// Withhold the middle chunk until after the first restore fails.
 	hash := sha256.New()
 	var missing []byte
+	upload := s.uploader()
 	for i := range int64(3) {
 		raw, err := bson.Marshal(bson.D{{Key: "_id", Value: i}, {Key: "qty", Value: i + 1}})
 		if err != nil {
@@ -147,7 +148,7 @@ func checkRestoreResume(t *testing.T, count int) {
 			missing = data
 			continue
 		}
-		if err := s.upload(ctx, i, data); err != nil {
+		if err := upload(ctx, i, data); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -194,7 +195,7 @@ func checkRestoreResume(t *testing.T, count int) {
 	}
 	t.Setenv("GRAFT_PARTITIONS", strconv.Itoa(count))
 	t.Setenv("GRAFT_S3_DOWNLOADS", "1")
-	if err := s.upload(ctx, 1, missing); err != nil {
+	if err := upload(ctx, 1, missing); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.restore(ctx, name, cols); err != nil {
