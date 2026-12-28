@@ -2,7 +2,7 @@
 
 Graft copies a FerretDB collection to a new PostgreSQL table. Each row holds the original BSON, canonical Extended JSON, a binary ID with its BSON type and any SQL columns you choose. Readers can use the final table name only after Graft checks every row.
 
-![Graft control plane, data copy and publication](graft.svg)
+![Graft control plane, data copy and publication](graft.png)
 
 Download the [editable drawing](graft.excalidraw) and open it in [Excalidraw](https://excalidraw.com).
 
@@ -47,3 +47,18 @@ Wire replay requests up to 512 IDs at a time through FerretDB. Direct replay joi
 After a forced shutdown, PostgreSQL recovered 2,680 staged rows. Graft copied the remaining 47,320 and verified 50,000 unique IDs. In a three-node kind cluster on one Mac, Graft verified 250,000 rows after a worker node stopped. These tests used local storage. We have yet to measure petabyte transfers or scaling across independent hosts.
 
 Online verification blocks writes for the entire final scan. [Measure that delay](benchmarks.md#online-cutover-benchmark) with representative data before switching clients.
+
+## Failure checks
+
+On disposable PostgreSQL 16 instances, Graft refused each of `fsync=off`, `full_page_writes=off`, `synchronous_commit=off` and `wal_level=minimal` before creating a public table. These tests check the settings. They cannot prove that disks survive a power failure.
+
+For exported SQL files, compare a trusted SHA-256 digest after transfer. In a local test, `rsync -a` skipped a one-byte edit with unchanged size and timestamp. `rsync -ac` detected and repaired it. File checksums and PostgreSQL commit durability solve different problems.
+
+To check a failed restore, run these commands from the repository root.
+
+```sh
+go test -race -count=100 -timeout=60s -run '^TestRestoreWriterFailure$' .
+go test -trace=/tmp/graft-restore.trace -count=100 -run '^TestRestoreWriterFailure$' .
+```
+
+The test makes the writer fail while downloads are active. It checks that they stop before restore returns. We used the [gofunc.xyz MCP server](https://gofunc.xyz/mcp) locally with its `inspect` tool on the trace to review channel and synchronization waits. You can also open the trace with `go tool trace /tmp/graft-restore.trace`.
