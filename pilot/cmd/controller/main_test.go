@@ -29,6 +29,9 @@ func TestForkOnlyRestore(t *testing.T) {
 		r.Header.Set("X-Pilot-Run", "fixture")
 		w := httptest.NewRecorder()
 		c.ServeHTTP(w, r)
+		if w.Code == 200 && w.Header().Get("X-Pilot-Run") != "fixture" {
+			t.Fatal("unbound controller response")
+		}
 		if len(calls) == 0 && w.Code != 409 || len(calls) > 0 && w.Code != 200 {
 			t.Fatalf("%s returned %d", step, w.Code)
 		}

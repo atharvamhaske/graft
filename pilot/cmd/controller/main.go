@@ -152,6 +152,8 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.next++
+	w.Header().Set("X-Pilot-Run", c.runID)
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(e)
 	if c.next == len(steps) {
