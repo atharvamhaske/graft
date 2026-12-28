@@ -1,8 +1,18 @@
-[<img src="assets/icon.svg" width="64" height="64" alt="Graft brand guide">](assets/brand/guide.pdf)
-
-# Graft
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/horizontal-reversed.svg">
+  <img src="assets/brand/horizontal.svg" width="180" alt="Graft">
+</picture>
 
 Graft copies one FerretDB collection into a new PostgreSQL table. It keeps the original BSON and a JSON copy. You choose which fields get SQL columns. Graft checks every row before the table appears.
+
+<details>
+<summary>How data moves from FerretDB to PostgreSQL</summary>
+
+![Direct copy and S3 snapshot paths](docs/graft.svg)
+
+[Edit in Excalidraw](docs/graft.excalidraw) · [Read about recovery](docs/HLD.md)
+
+</details>
 
 ## Copy a collection
 
@@ -31,4 +41,4 @@ With Tilt running, use the same kubeconfig and run `go run ./cmd/dashboard`. Ope
 
 On an Apple M5, Graft verified 10,653 documents/s with sequential copy and verification. Four workers with pipelined verification reached 12,005 documents/s. These are [median results](docs/benchmarks.md) from three runs on 30,000 documents.
 
-See [how Graft recovers from a crash](docs/HLD.md) and [how to deploy it on Kubernetes](docs/deployment.md).
+[Deployment guide](docs/deployment.md) · [Brand kit](assets/brand)

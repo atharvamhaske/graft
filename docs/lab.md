@@ -37,6 +37,10 @@ Repeating a command checks or displays the existing tables. Start a fresh lab to
 
 Run `go run ./cmd/dashboard` from the repository root with the same kubeconfig. Open the [dashboard](http://127.0.0.1:8080) to check migration status and Job details. Launching a sample applies its Kubernetes manifest with your kubectl permissions. Keep the dashboard on loopback and use the lab cluster for samples.
 
+![Graft dashboard showing seven migrations on kind](../assets/dashboard.png)
+
+Select a migration to see its Jobs, pod attempts and column mappings. A successful migration can have failed pods when a retry finishes the work. Run history uses Kubernetes Job times, including retries.
+
 Go embeds the Next.js static export. After editing the UI, run `(cd cmd/dashboard && npm ci && npm run build)` and restart the dashboard.
 
 ## Follow a field update
