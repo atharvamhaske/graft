@@ -4,7 +4,7 @@
 
 Copy one write-paused FerretDB collection into a new PostgreSQL table.
 
-Set `FERRETDB_URI` and `DATABASE_URL` in the environment. Pause writes before starting and keep them paused through verification. Graft cannot enforce this. Matching counts can miss concurrent updates.
+Set `FERRETDB_URI` and `DATABASE_URL` in the environment. Pause writes before starting and keep them paused through verification. Graft cannot enforce this. The verification scan cannot protect against writes that arrive after it reads a document.
 
 ```sh
 go run . shop orders orders_import customer:text qty:bigint paid:boolean price:double
@@ -12,7 +12,9 @@ go run . shop orders orders_import customer:text qty:bigint paid:boolean price:d
 
 Optional `FIELD:TYPE` arguments add columns with the same names as top-level BSON fields. Use `text` for strings, `bigint` for 32-bit or 64-bit integers, `boolean` for booleans and `double` for doubles. Missing fields and explicit nulls both produce SQL NULL. A type mismatch aborts the copy. Omit mappings to keep just the three base columns.
 
-The source needs list, count and read access. The destination needs permission to create tables in `public`. Graft streams rows through PostgreSQL COPY. By default, table creation, data and the count check share a transaction. A failure before commit rolls back the table. If the connection drops during commit, check the destination before retrying. Existing tables are never replaced.
+The source needs list, count and read access. The destination needs permission to create tables in `public`. Graft streams rows through PostgreSQL COPY. By default, table creation, data and verification share a transaction. A failure before commit rolls back the table. If the connection drops during commit, check the destination before retrying. Existing tables are never replaced.
+
+Before publication Graft rereads the source in batches, matches each ID, checks SHA-256 digests of the raw BSON and canonical JSON, and compares each mapped value. This adds a full source read and PostgreSQL lookups. A mismatch stops publication.
 
 Each row stores a BSON type byte followed by the encoded ID in `id`, canonical Extended JSON in `document`, and the original wire document in `raw_bson`. Large IDs can exceed PostgreSQL index limits.
 
@@ -26,9 +28,9 @@ SELECT customer, sum(qty) FROM public.orders_import WHERE paid GROUP BY customer
 GRAFT_BATCH_ROWS=10000 go run . shop orders orders_import customer:text qty:bigint
 ```
 
-Use a single BSON type for all `_id` values (ObjectID, string, int32 or int64). Graft reads in ascending ID order. Each transaction commits both the staged rows and the last ID in `public.graft_checkpoints`. After a crash, rerun with the same source URI, database, collection, destination and mappings. You may change the batch size. Reported throughput covers only the current run.
+Use a single BSON type for all `_id` values (ObjectID, string, int32 or int64). Graft reads in ascending ID order. Each transaction commits both the staged rows and the last ID in `public.graft_checkpoints`. After a crash, rerun with the same source URI, database, collection, destination and mappings. You may change the batch size. Throughput divides newly copied BSON bytes by elapsed time including verification.
 
-Keep writes paused across retries. A matching count cannot detect a changed document. Leave the staging table and checkpoint untouched. Graft checks the staged count, renames the table and removes the checkpoint in one transaction. A failed batch leaves prior batches staged for recovery.
+Keep writes paused across retries. Leave the staging table and checkpoint untouched. Graft verifies all rows including previous batches, renames the table and removes the checkpoint in one transaction. A failed batch leaves prior batches staged for recovery.
 
 ## Checks
 

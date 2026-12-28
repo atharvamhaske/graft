@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"os/signal"
 	"strconv"
@@ -150,13 +152,15 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			if copied+count > expected || (done && copied+count != expected) {
 				return fmt.Errorf("copied %d rows, expected %d", copied+count, expected)
 			}
-			if batch == 0 {
+			if done {
+				if err := verify(ctx, tx, table, coll, cols, expected); err != nil {
+					return fmt.Errorf("verification failed: %w", err)
+				}
+				if batch > 0 {
+					return publish(ctx, tx, table, name)
+				}
 				return nil
 			}
-			if done {
-				return publish(ctx, tx, table, name, expected)
-			}
-
 			tag, err := tx.Exec(ctx, "UPDATE public.graft_checkpoints SET copied=$2,last_id=$3 WHERE target=$1", name, copied+count, key)
 			if err != nil {
 				return err
@@ -300,7 +304,10 @@ func checkpoint(ctx context.Context, conn *pgx.Conn, name, schema string, signat
 	return pgx.Identifier{"public", stage}, copied, last, err
 }
 
-func publish(ctx context.Context, tx pgx.Tx, table pgx.Identifier, name string, expected int64) error {
+func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Collection, cols []column, expected int64) error {
+	if _, err := tx.Exec(ctx, "LOCK TABLE "+table.Sanitize()+" IN SHARE MODE"); err != nil {
+		return err
+	}
 	var actual int64
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+table.Sanitize()).Scan(&actual); err != nil {
 		return err
@@ -308,6 +315,97 @@ func publish(ctx context.Context, tx pgx.Tx, table pgx.Identifier, name string, 
 	if actual != expected {
 		return fmt.Errorf("staged %d rows, expected %d", actual, expected)
 	}
+	cursor, err := coll.Find(ctx, bson.D{})
+	if err != nil {
+		return err
+	}
+	defer cursor.Close(context.Background())
+	query := "SELECT id,sha256(convert_to(document::text,'UTF8')) AS document,sha256(raw_bson) AS raw_bson"
+	for _, col := range cols {
+		query += "," + pgx.Identifier{col.name}.Sanitize()
+	}
+	query += " FROM " + table.Sanitize() + " WHERE id=ANY($1::bytea[])"
+	var checked int64
+	for {
+		keys := make([][]byte, 0, 1024)
+		pending := make(map[string][]any)
+		size := 0
+		for len(keys) < cap(keys) && size < 4<<20 && cursor.Next(ctx) {
+			raw := cursor.Current
+			row, err := documentRow(raw, cols...)
+			if err != nil {
+				return err
+			}
+			key := row[0].([]byte)
+			jsonHash := sha256.Sum256(row[1].([]byte))
+			rawHash := sha256.Sum256(raw)
+			row[1], row[2] = jsonHash[:], rawHash[:]
+			keys = append(keys, key)
+			pending[string(key)] = row
+			size += len(raw)
+		}
+		if err := cursor.Err(); err != nil {
+			return err
+		}
+		if len(keys) == 0 {
+			break
+		}
+		rows, err := tx.Query(ctx, query, keys)
+		if err != nil {
+			return err
+		}
+		if err := verifyRows(rows, pending, cols); err != nil {
+			return err
+		}
+		checked += int64(len(keys))
+	}
+	if checked != expected {
+		return fmt.Errorf("verified %d rows, expected %d", checked, expected)
+	}
+	return nil
+}
+
+func verifyRows(rows pgx.Rows, pending map[string][]any, cols []column) error {
+	defer rows.Close()
+	for rows.Next() {
+		values, err := rows.Values()
+		if err != nil {
+			return err
+		}
+		key := string(values[0].([]byte))
+		want, ok := pending[key]
+		if !ok {
+			return fmt.Errorf("unexpected destination ID")
+		}
+		for i := 1; i <= 2; i++ {
+			if !bytes.Equal(want[i].([]byte), values[i].([]byte)) {
+				return fmt.Errorf("%s checksum mismatch for ID %x", rows.FieldDescriptions()[i].Name, key)
+			}
+		}
+		for i, col := range cols {
+			a, b := want[i+3], values[i+3]
+			if a == b {
+				continue
+			}
+			if x, ok := a.(float64); ok && math.IsNaN(x) {
+				if y, ok := b.(float64); ok && math.IsNaN(y) {
+					continue
+				}
+			}
+			return fmt.Errorf("column %q mismatch for ID %x", col.name, key)
+		}
+		delete(pending, key)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(pending) > 0 {
+		return fmt.Errorf("%d missing destination rows", len(pending))
+	}
+	return nil
+}
+
+func publish(ctx context.Context, tx pgx.Tx, table pgx.Identifier, name string) error {
 	if _, err := tx.Exec(ctx, "ALTER TABLE "+table.Sanitize()+" RENAME TO "+pgx.Identifier{name}.Sanitize()); err != nil {
 		return err
 	}

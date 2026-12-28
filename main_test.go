@@ -184,6 +184,40 @@ func TestResume(t *testing.T) {
 	if _, err := coll.UpdateOne(ctx, bson.M{"_id": 3}, bson.M{"$set": bson.M{"qty": 30}}); err != nil {
 		t.Fatal(err)
 	}
+	var stage string
+	if err := conn.QueryRow(ctx, "SELECT stage FROM public.graft_checkpoints WHERE target=$1", name).Scan(&stage); err != nil {
+		t.Fatal(err)
+	}
+	staged := pgx.Identifier{"public", stage}.Sanitize()
+	var originalJSON string
+	var originalBSON []byte
+	if err := conn.QueryRow(ctx, "SELECT document::text,raw_bson FROM "+staged+" WHERE qty=10").Scan(&originalJSON, &originalBSON); err != nil {
+		t.Fatal(err)
+	}
+	for _, damage := range []string{"qty=11", "document='{}'", "raw_bson='\\x00'"} {
+		if _, err := conn.Exec(ctx, "UPDATE "+staged+" SET "+damage+" WHERE qty=10"); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := run("qty:bigint"); err == nil || !strings.Contains(err.Error(), "verification failed") {
+			t.Fatalf("accepted %s: %v", damage, err)
+		}
+		if err := conn.QueryRow(ctx, "SELECT to_regclass($1) IS NULL", "public."+name).Scan(&hidden); err != nil || !hidden {
+			t.Fatalf("published damaged table: %v", err)
+		}
+		if _, err := conn.Exec(ctx, "UPDATE "+staged+" SET qty=10,document=$1,raw_bson=$2 WHERE qty IN (10,11)", originalJSON, originalBSON); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Change an already committed source document without changing the count.
+	if _, err := coll.UpdateOne(ctx, bson.M{"_id": 1}, bson.M{"$set": bson.M{"qty": 99}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run("qty:bigint"); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+		t.Fatalf("source drift: %v", err)
+	}
+	if _, err := coll.UpdateOne(ctx, bson.M{"_id": 1}, bson.M{"$set": bson.M{"qty": 10}}); err != nil {
+		t.Fatal(err)
+	}
 	n, _, err := run("qty:bigint")
 	if err != nil || n != 1 {
 		t.Fatalf("resumed %d rows: %v", n, err)
