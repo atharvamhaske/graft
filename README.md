@@ -7,14 +7,9 @@
 
 Graft copies one FerretDB collection into a new PostgreSQL table. It keeps the original BSON and a JSON copy. You choose which fields get SQL columns. Direct copies and S3 restores check every row before the table appears.
 
-<details>
-<summary>How data moves from FerretDB to PostgreSQL</summary>
-
-![Direct copy and S3 snapshot paths](docs/graft.svg)
+![Direct copy and S3 snapshot paths](docs/graft.png)
 
 [Edit in Excalidraw](docs/graft.excalidraw) · [Read about recovery](docs/HLD.md)
-
-</details>
 
 ## Copy a collection
 
