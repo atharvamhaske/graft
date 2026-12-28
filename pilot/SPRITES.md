@@ -59,6 +59,8 @@ Create a dedicated Fly app with no public services or public IP. Supply PILOT_OR
 
 Start exactly one controller Machine per run. It accepts a single ordered sequence for four minutes and never accepts a user-selected command or target. From the agent's /opt/pilot directory with the settings above, run `./pilot sprite`. The controller checkpoints the cold template, creates a random fork and takes a fresh checkpoint on it. Only this fork is eligible for restore and cleanup. No Fly control token enters either Sprite.
 
+The controller checks the Sprite name and checkpoint ID in the Fly restore receipt. The fault phase creates a `.pilot-fault` directory after the checkpoint. If it survives the restore, the fixture refuses to start PostgreSQL. Investigate the failed restore and discard the disposable fork. Never delete the marker to force a retry.
+
 Check `fly sprites list -o "$ORG"` after the run. A controller crash or interrupted API response may leave a fork. Confirm its name in the controller logs before removing that specific disposable resource. Stop or destroy unused resources before credit expires.
 
 ## Acceptance and recording

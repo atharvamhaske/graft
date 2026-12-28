@@ -35,6 +35,9 @@ func phase(step string) (err error) {
 	if err = os.Chdir(dir); err != nil {
 		return err
 	}
+	if err = checkBaseline(step); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 110*time.Second)
 	defer cancel()
 	run := func(name string, args ...string) error {
@@ -75,4 +78,20 @@ func phase(step string) (err error) {
 	worker.Env = []string{"DATABASE_URL=postgres://postgres@127.0.0.1:55432/pilot", "FERRETDB_URI=mongodb://127.0.0.1:57017"}
 	worker.Stdout, worker.Stderr = os.Stdout, os.Stderr
 	return worker.Run()
+}
+
+// This directory exists only in the dirty fork. A restore must remove it.
+func checkBaseline(step string) error {
+	const marker = ".pilot-fault"
+	if step == "fault" {
+		return os.Mkdir(marker, 0700)
+	}
+	_, err := os.Lstat(marker)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return errors.New("fault marker present, refusing to start databases")
 }

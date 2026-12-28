@@ -75,6 +75,10 @@ func (c *controller) snapshot(ctx context.Context, name string) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	return checkpointID(b, name)
+}
+
+func checkpointID(b []byte, name string) (string, error) {
 	var cp struct{ Sprite, Checkpoint string }
 	if json.Unmarshal(b, &cp) != nil || cp.Sprite != name || cp.Checkpoint == "" || strings.HasPrefix(cp.Checkpoint, "-") {
 		return "", errors.New("missing checkpoint receipt")
@@ -97,7 +101,17 @@ func (c *controller) phase(ctx context.Context, step string) (trial.Evidence, er
 			c.checkpoint, err = c.snapshot(ctx, c.name)
 		}
 	case "restore":
-		_, err = c.fly(ctx, "restore", "-s", c.name, "--yes", c.checkpoint)
+		if !c.forked || c.name == template || c.checkpoint == "" {
+			return e, errors.New("restore requires a disposable fork checkpoint")
+		}
+		data, restoreErr := c.fly(ctx, "restore", "-s", c.name, "--yes", "--json", c.checkpoint)
+		if restoreErr != nil {
+			return e, restoreErr
+		}
+		id, receiptErr := checkpointID(data, c.name)
+		if receiptErr != nil || id != c.checkpoint {
+			return e, errors.New("restore receipt does not match the fork checkpoint")
+		}
 	case "fault", "verify":
 		var data []byte
 		data, err = c.fly(ctx, "exec", "--no-stdin", "-s", c.name, "--", "/opt/pilot/fixture", step)

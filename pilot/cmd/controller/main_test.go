@@ -17,6 +17,8 @@ func TestForkOnlyRestore(t *testing.T) {
 			return []byte(`{"sprite":"pilot-template","checkpoint":"v12"}`), nil
 		case strings.Contains(call, "create -s pilot-run-test"):
 			return []byte(`{"sprite":"pilot-run-test","checkpoint":"v1"}`), nil
+		case strings.Contains(call, "restore -s pilot-run-test"):
+			return []byte(`{"sprite":"pilot-run-test","checkpoint":"v1"}`), nil
 		case strings.Contains(call, "fixture fault"):
 			return []byte(`{"phase":"fault"}`), nil
 		}
@@ -27,11 +29,34 @@ func TestForkOnlyRestore(t *testing.T) {
 		r.Header.Set("X-Pilot-Run", "fixture")
 		w := httptest.NewRecorder()
 		c.ServeHTTP(w, r)
-		if len(calls) == 0 && w.Code != 409 {
-			t.Fatal("accepted restore without fork")
+		if len(calls) == 0 && w.Code != 409 || len(calls) > 0 && w.Code != 200 {
+			t.Fatalf("%s returned %d", step, w.Code)
 		}
 	}
-	if len(calls) != 5 || !strings.HasSuffix(calls[4], "restore -s pilot-run-test --yes v1") || !strings.Contains(calls[1], "fork pilot-template --checkpoint v12") {
+	if len(calls) != 5 || !strings.HasSuffix(calls[4], "restore -s pilot-run-test --yes --json v1") || !strings.Contains(calls[1], "fork pilot-template --checkpoint v12") {
 		t.Fatal(calls)
+	}
+}
+
+func TestUnexpectedRestoreReceiptStopsRetry(t *testing.T) {
+	for _, receipt := range []string{"", `{"sprite":"pilot-template","checkpoint":"v1"}`, `{"sprite":"pilot-run-test","checkpoint":"v2"}`} {
+		c := controller{next: 3, forked: true, name: "pilot-run-test", checkpoint: "v1", runID: "run", command: func(_ context.Context, args ...string) ([]byte, error) {
+			if !strings.Contains(strings.Join(args, " "), "restore -s pilot-run-test") {
+				t.Fatal("unexpected command", args)
+			}
+			return []byte(receipt), nil
+		}}
+		for _, step := range []struct {
+			path   string
+			status int
+		}{{"/restore", 502}, {"/verify", 409}} {
+			r := httptest.NewRequest("POST", step.path, nil)
+			r.Header.Set("X-Pilot-Run", "run")
+			w := httptest.NewRecorder()
+			c.ServeHTTP(w, r)
+			if w.Code != step.status {
+				t.Fatalf("receipt %q, %s returned %d", receipt, step.path, w.Code)
+			}
+		}
 	}
 }
