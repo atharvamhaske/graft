@@ -432,3 +432,42 @@ func cleanupSQL(t testing.TB, conn *pgx.Conn, sql string, args ...any) {
 		t.Errorf("cleanup: %v", err)
 	}
 }
+
+func TestCopyAndCountFailure(t *testing.T) {
+	for _, failing := range []string{"copy", "count"} {
+		t.Run(failing, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			started := make(chan struct{})
+			stopped := make(chan struct{})
+			failure := errors.New(failing + " failed")
+			fail := func(ctx context.Context) (int64, error) {
+				select {
+				case <-started:
+					return 0, failure
+				case <-ctx.Done():
+					return 0, ctx.Err()
+				}
+			}
+			wait := func(ctx context.Context) (int64, error) {
+				close(started)
+				<-ctx.Done()
+				close(stopped)
+				return 0, ctx.Err()
+			}
+			copyRows, countRows := fail, wait
+			if failing == "count" {
+				copyRows, countRows = wait, fail
+			}
+			_, _, err := copyAndCount(ctx, copyRows, countRows)
+			if !errors.Is(err, failure) || ctx.Err() != nil {
+				t.Fatalf("failure=%v, parent=%v", err, ctx.Err())
+			}
+			select {
+			case <-stopped:
+			default:
+				t.Fatal("returned before the other operation stopped")
+			}
+		})
+	}
+}

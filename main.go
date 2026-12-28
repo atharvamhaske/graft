@@ -200,7 +200,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		if !checkReceipt && role != "worker" {
 			expected, err = changes.count(ctx)
 		}
-	} else if !checkReceipt && role != "worker" {
+	} else if batch > 0 && !checkReceipt && role != "worker" {
 		expected, err = coll.CountDocuments(ctx, bson.D{})
 	}
 	if err != nil {
@@ -359,7 +359,18 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 			}
 			var key []byte
 			done = true
-			if workers == 1 {
+			if batch == 0 && changes == nil {
+				n, total, err := copyAndCount(ctx, func(work context.Context) (int64, error) {
+					n, _, err := scan.copy(work, tx, plan)
+					return n, err
+				}, func(work context.Context) (int64, error) {
+					return coll.CountDocuments(work, bson.D{})
+				})
+				if err != nil {
+					return err
+				}
+				count, expected, size = n, total, scan.size
+			} else if workers == 1 {
 				n, last, err := scan.copy(ctx, tx, plan)
 				if err != nil {
 					return err
@@ -820,6 +831,24 @@ type batchScan struct {
 	kind    bson.Type
 	done    bool
 	size    int64
+}
+
+// A paused, single-transaction copy needs the exact count only before verification.
+func copyAndCount(ctx context.Context, copyRows, countRows func(context.Context) (int64, error)) (int64, int64, error) {
+	group, work := errgroup.WithContext(ctx)
+	var copied, expected int64
+	group.Go(func() error {
+		var err error
+		expected, err = countRows(work)
+		return err
+	})
+	group.Go(func() error {
+		var err error
+		copied, err = copyRows(work)
+		return err
+	})
+	err := group.Wait()
+	return copied, expected, err
 }
 
 func (s *batchScan) copy(ctx context.Context, tx pgx.Tx, p copyPlan) (int64, []byte, error) {
