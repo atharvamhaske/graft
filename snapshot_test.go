@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"os"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -38,5 +41,72 @@ func TestSnapshotPath(t *testing.T) {
 	b, p, err := snapshotPath("s3://bucket/run/one")
 	if err != nil || b != "bucket" || p != "run/one" {
 		t.Fatal(b, p, err)
+	}
+}
+
+func TestSnapshotChunkIntegrity(t *testing.T) {
+	raw, err := bson.Marshal(bson.D{{Key: "_id", Value: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	data := append(bytes.Clone(raw), sum[:]...)
+	if _, err := checkedChunk(data); err != nil {
+		t.Fatal(err)
+	}
+	data[9] ^= 1
+	for _, bad := range [][]byte{nil, data, data[:32], data[1:]} {
+		if _, err := checkedChunk(bad); err == nil {
+			t.Fatal("accepted invalid chunk")
+		}
+	}
+}
+
+func TestSnapshotRoundTrip(t *testing.T) {
+	prefix := os.Getenv("GRAFT_TEST_S3_URI")
+	if prefix == "" {
+		t.Skip("set GRAFT_TEST_S3_URI for a disposable S3 prefix")
+	}
+	coll, conn := integrationSource(t)
+	name, ctx := coll.Name(), t.Context()
+	snap, err := openSnapshot(ctx, prefix+"/"+name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := coll.InsertMany(ctx, []any{
+		bson.D{{Key: "_id", Value: 1}, {Key: "qty", Value: int64(12)}, {Key: "nested", Value: bson.D{{Key: "city", Value: "Pune"}}}},
+		bson.D{{Key: "_id", Value: 2}, {Key: "qty", Value: int64(20)}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := snap.stage(ctx, "graft_test", name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := coll.UpdateOne(ctx, bson.M{"_id": 1}, bson.M{"$set": bson.M{"qty": 99}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := snap.stage(ctx, "graft_test", name); err == nil {
+		t.Fatal("overwrote snapshot")
+	}
+	t.Setenv("FERRETDB_URI", "")
+	table := pgx.Identifier{"public", name}.Sanitize()
+	defer conn.Exec(ctx, "DROP TABLE IF EXISTS "+table)
+	defer conn.Exec(ctx, "DELETE FROM public.graft_completions WHERE target=$1", name)
+	for range 2 {
+		if err := snap.restore(ctx, name, []string{"qty:bigint"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ok bool
+	if err := conn.QueryRow(ctx, "SELECT count(*)=2 AND sum(qty)=32 FROM "+table).Scan(&ok); err != nil || !ok {
+		t.Fatalf("incorrect snapshot %v", err)
+	}
+	if _, err := conn.Exec(ctx, "UPDATE "+table+" SET qty=99"); err != nil {
+		t.Fatal(err)
+	}
+	if err := snap.restore(ctx, name, []string{"qty:bigint"}); err == nil {
+		t.Fatal("missed changed destination values")
 	}
 }

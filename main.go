@@ -38,6 +38,19 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "--restore-s3" {
+		if len(os.Args) < 4 || os.Getenv("DATABASE_URL") == "" {
+			log.Fatal("set DATABASE_URL and run graft --restore-s3 s3://bucket/prefix NEW_TABLE [FIELD:TYPE ...]")
+		}
+		snap, err := openSnapshot(ctx, os.Args[2])
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := snap.restore(ctx, os.Args[3], os.Args[4:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) < 4 || os.Getenv("FERRETDB_URI") == "" || os.Getenv("DATABASE_URL") == "" {
 		log.Fatal("set FERRETDB_URI and DATABASE_URL, then run graft DATABASE COLLECTION NEW_TABLE [FIELD:TYPE ...]")
 	}
@@ -169,13 +182,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 		return 0, 0, err
 	}
 	table := pgx.Identifier{"public", name}
-	fields := []string{"id", "document", "raw_bson"}
-	definitions := []string{"id bytea PRIMARY KEY", "document json NOT NULL", "raw_bson bytea NOT NULL"}
-	for _, col := range cols {
-		fields = append(fields, col.name)
-		definitions = append(definitions, pgx.Identifier{col.name}.Sanitize()+" "+col.sqlType)
-	}
-	schema := targetSchema{columns: " (" + strings.Join(definitions, ", ") + ")", partitions: partitions}
+	fields, schema := copySchema(cols, partitions)
 	plan := copyPlan{direct: direct, changes: changes, coll: coll, fields: fields, cols: cols, batch: batch}
 	var single idRange
 	var ranges []idRange
@@ -384,6 +391,17 @@ type rowEncoder struct {
 	enc *bson.Encoder
 }
 
+func copySchema(cols []column, partitions int) ([]string, targetSchema) {
+	fields := []string{"id", "document", "raw_bson"}
+	definitions := []string{"id bytea PRIMARY KEY", "document json NOT NULL", "raw_bson bytea NOT NULL"}
+	for _, col := range cols {
+		fields = append(fields, col.name)
+		definitions = append(definitions, pgx.Identifier{col.name}.Sanitize()+" "+col.sqlType)
+	}
+	schema := targetSchema{columns: " (" + strings.Join(definitions, ", ") + ")", partitions: partitions}
+	return fields, schema
+}
+
 func newRowEncoder() *rowEncoder {
 	e := new(rowEncoder)
 	e.enc = bson.NewEncoder(bson.NewExtJSONValueWriter(&e.buf, true, false))
@@ -574,7 +592,7 @@ func verifyCount(ctx context.Context, tx pgx.Tx, table pgx.Identifier, expected 
 	return nil
 }
 
-func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Collection, cols []column, expected int64, signature []byte) error {
+func lockAndCheck(ctx context.Context, tx pgx.Tx, table pgx.Identifier, expected int64, signature []byte) error {
 	if _, err := tx.Exec(ctx, "LOCK TABLE "+table.Sanitize()+" IN SHARE MODE"); err != nil {
 		return err
 	}
@@ -589,7 +607,11 @@ func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Co
 			return fmt.Errorf("target %q exists without a matching completion record", table[1])
 		}
 	}
-	if err := verifyCount(ctx, tx, table, expected); err != nil {
+	return verifyCount(ctx, tx, table, expected)
+}
+
+func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Collection, cols []column, expected int64, signature []byte) error {
+	if err := lockAndCheck(ctx, tx, table, expected, signature); err != nil {
 		return err
 	}
 	cursor, err := coll.Find(ctx, bson.D{})
@@ -597,6 +619,15 @@ func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Co
 		return err
 	}
 	defer cursor.Close(context.Background())
+	return verifyStream(ctx, tx, table, cols, expected, func(ctx context.Context) (bson.Raw, error) {
+		if !cursor.Next(ctx) {
+			return nil, cursor.Err()
+		}
+		return cursor.Current, nil
+	})
+}
+
+func verifyStream(ctx context.Context, tx pgx.Tx, table pgx.Identifier, cols []column, expected int64, next func(context.Context) (bson.Raw, error)) error {
 	query := "SELECT id,sha256(convert_to(document::text,'UTF8')) AS document,sha256(raw_bson) AS raw_bson"
 	for _, col := range cols {
 		query += "," + pgx.Identifier{col.name}.Sanitize()
@@ -616,8 +647,14 @@ func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Co
 			keys := make([][]byte, 0, 1024)
 			pending := make(map[string][]any, cap(keys))
 			size := 0
-			for len(keys) < cap(keys) && size < 4<<20 && cursor.Next(ctx) {
-				raw := cursor.Current
+			for len(keys) < cap(keys) && size < 4<<20 {
+				raw, err := next(ctx)
+				if err != nil {
+					return err
+				}
+				if raw == nil {
+					break
+				}
 				row, err := encoder.documentRow(raw, cols...)
 				if err != nil {
 					return err
@@ -629,9 +666,6 @@ func verify(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Co
 				keys = append(keys, key)
 				pending[string(key)] = row
 				size += len(raw)
-			}
-			if err := cursor.Err(); err != nil {
-				return err
 			}
 			if len(keys) == 0 {
 				return nil

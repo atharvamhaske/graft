@@ -1,0 +1,178 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"go.mongodb.org/mongo-driver/v2/bson"
+)
+
+func checkedChunk(data []byte) ([]byte, error) {
+	if len(data) <= sha256.Size {
+		return nil, errors.New("truncated snapshot chunk")
+	}
+	raw := data[:len(data)-sha256.Size]
+	digest := sha256.Sum256(raw)
+	if !bytes.Equal(digest[:], data[len(raw):]) {
+		return nil, errors.New("snapshot checksum mismatch")
+	}
+	return raw, nil
+}
+
+func (s snapshot) chunk(ctx context.Context, i int64) ([]byte, error) {
+	data, err := s.store.get(ctx, s.key(i), maxDocument+sha256.Size)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := checkedChunk(data)
+	if err != nil {
+		return nil, fmt.Errorf("chunk %d: %w", i, err)
+	}
+	return raw, nil
+}
+
+// Re-read every chunk, including those checkpointed by a previous process.
+func (s snapshot) stream(m manifest) func(context.Context) (bson.Raw, error) {
+	digest := sha256.New()
+	var data []byte
+	var i int64
+	return func(ctx context.Context) (bson.Raw, error) {
+		if len(data) == 0 {
+			if i == m.Chunks {
+				if hex.EncodeToString(digest.Sum(nil)) != m.SHA256 {
+					return nil, errors.New("ordered snapshot digest mismatch")
+				}
+				return nil, nil
+			}
+			chunk, err := s.chunk(ctx, i)
+			if err != nil {
+				return nil, err
+			}
+			sum := sha256.Sum256(chunk)
+			digest.Write(sum[:])
+			data = chunk
+			i++
+		}
+		return nextFrame(&data)
+	}
+}
+
+func (s snapshot) restore(ctx context.Context, name string, specs []string) error {
+	if !validIdentifier(name) {
+		return errors.New("invalid destination table")
+	}
+	cols, err := parseColumns(specs)
+	if err != nil {
+		return err
+	}
+	data, err := s.store.get(ctx, s.prefix+"/manifest.json", 64<<10)
+	if err != nil {
+		return fmt.Errorf("read completed snapshot: %w", err)
+	}
+	var m manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return err
+	}
+	digest, err := hex.DecodeString(m.SHA256)
+	if err != nil || len(digest) != sha256.Size || m.Version != 1 || m.Database == "" || m.Collection == "" || m.Chunks < 0 || m.Rows < m.Chunks || (m.Rows == 0) != (m.Chunks == 0) {
+		return errors.New("invalid snapshot manifest")
+	}
+	parts := []string{"s3-restore-v1", s.store.bucket, s.prefix, string(data)}
+	signature := sha256.Sum256([]byte(strings.Join(append(parts, specs...), "\x00")))
+	conn, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		return err
+	}
+	defer conn.Close(context.Background())
+	if err := requireWAL(ctx, conn, "public.graft_checkpoints", "public.graft_completions"); err != nil {
+		return err
+	}
+	if err := reserveTarget(ctx, conn, name, true); err != nil {
+		return err
+	}
+	fields, schema := copySchema(cols, 1)
+	table, copied, key, err := checkpoint(ctx, conn, name, schema, signature[:], m.Rows, false)
+	if err != nil {
+		return err
+	}
+	published := table == nil
+	if published {
+		table = pgx.Identifier{"public", name}
+	}
+	if err := requireWAL(ctx, conn, table.Sanitize()); err != nil {
+		return err
+	}
+	if !published {
+		var start int64
+		if copied > 0 {
+			var ok bool
+			start, ok = key.Int64OK()
+			if !ok || start < 1 || start > m.Chunks || copied > m.Rows {
+				return errors.New("invalid snapshot checkpoint")
+			}
+			log.Printf("resuming at chunk %d with %d staged rows", start, copied)
+		}
+		plan := copyPlan{table: table, fields: fields, cols: cols}
+		for i := start; i < m.Chunks; i++ {
+			chunk, err := s.chunk(ctx, i)
+			if err != nil {
+				return err
+			}
+			err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+				scan := batchScan{encoder: newRowEncoder(), cursor: sourceCursor{next: func(context.Context) (bson.Raw, error) { return nextFrame(&chunk) }}}
+				n, _, err := scan.copy(ctx, tx, plan)
+				if err != nil {
+					return err
+				}
+				if n <= 0 || n > m.Rows-copied {
+					return errors.New("snapshot row count mismatch")
+				}
+				kind, value, err := bson.MarshalValue(i + 1)
+				if err != nil {
+					return err
+				}
+				tag, err := tx.Exec(ctx, "UPDATE public.graft_checkpoints SET copied=copied+$1,last_id=$2 WHERE target=$3 AND stage=$4 AND copied=$5", n, append([]byte{byte(kind)}, value...), name, table[1], copied)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() != 1 {
+					return errors.New("snapshot checkpoint changed")
+				}
+				copied += n
+				return nil
+			})
+			if err != nil {
+				return fmt.Errorf("restore chunk %d: %w", i, err)
+			}
+		}
+	}
+	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		var receipt []byte
+		if published {
+			receipt = signature[:]
+		}
+		if err := lockAndCheck(ctx, tx, table, m.Rows, receipt); err != nil {
+			return err
+		}
+		if err := verifyStream(ctx, tx, table, cols, m.Rows, s.stream(m)); err != nil {
+			return err
+		}
+		if published {
+			return nil
+		}
+		return publish(ctx, tx, table, name, m.Rows)
+	})
+	if err == nil {
+		log.Printf("verified %d snapshot rows in %q", m.Rows, name)
+	}
+	return err
+}
