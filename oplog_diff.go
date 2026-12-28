@@ -118,7 +118,7 @@ func arraySQL(src string, groups map[string]jsontext.Value, guards *[]string, de
 		return "", fmt.Errorf("invalid array diff")
 	}
 	*guards = append(*guards, "jsonb_typeof("+src+")='array'")
-	length := "jsonb_array_length(" + src + ")"
+	filter := ""
 	size := -1
 	if limit, ok := groups["l"]; ok {
 		var err error
@@ -126,8 +126,8 @@ func arraySQL(src string, groups map[string]jsontext.Value, guards *[]string, de
 		if err != nil {
 			return "", err
 		}
-		*guards = append(*guards, length+">="+strconv.Itoa(size))
-		length = strconv.Itoa(size)
+		*guards = append(*guards, "jsonb_array_length("+src+")>="+strconv.Itoa(size))
+		filter = " WHERE pos<=" + strconv.Itoa(size)
 	}
 	changes := map[int]string{}
 	values := map[string]jsontext.Value{}
@@ -153,26 +153,25 @@ func arraySQL(src string, groups map[string]jsontext.Value, guards *[]string, de
 			return "", err
 		}
 	}
-	// MongoDB can extend an array with one sparse write. Missing indexes
-	// yield SQL NULL, which jsonb_agg preserves as JSON null.
-	item := src + "->idx"
+	// ROWS FROM pads the shorter input with NULLs for sparse writes.
+	// Stream the array once to avoid decompressing it for every index.
+	item := "element"
 	if len(values) > 0 {
 		patch, err := json.Marshal(values, json.Deterministic(true))
 		if err != nil {
 			return "", err
 		}
-		item = "coalesce(" + sqlText(string(patch)) + "::jsonb->(idx::text)," + item + ")"
-		if size < 0 {
-			length = fmt.Sprintf("greatest(%s,%d)", length, last+1)
-		}
+		item = "coalesce(" + sqlText(string(patch)) + "::jsonb->((pos-1)::text)," + item + ")"
 	}
 	if len(changes) > 0 {
 		var cases strings.Builder
-		cases.WriteString("CASE idx")
+		cases.WriteString("CASE pos-1")
 		for _, i := range slices.Sorted(maps.Keys(changes)) {
 			fmt.Fprintf(&cases, " WHEN %d THEN %s", i, changes[i])
 		}
 		item = cases.String() + " ELSE " + item + " END"
 	}
-	return "(SELECT coalesce(jsonb_agg(" + item + " ORDER BY idx),'[]'::jsonb) FROM generate_series(0," + length + "-1) AS indices(idx))", nil
+	return fmt.Sprintf("(SELECT coalesce(jsonb_agg(%s ORDER BY pos),'[]'::jsonb) "+
+		"FROM ROWS FROM (jsonb_array_elements(%s),generate_series(0,%d)) "+
+		"WITH ORDINALITY AS entries(element,padding,pos)%s)", item, src, last, filter), nil
 }
