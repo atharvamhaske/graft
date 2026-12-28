@@ -4,19 +4,36 @@ Run commands from the repository root.
 
 ## Run the CLI
 
-Set `FERRETDB_URI` and `DATABASE_URL` in the environment. Pause writes before starting and keep them paused through verification. Graft cannot enforce this. The verification scan cannot protect against writes that arrive after it reads a document.
+Set `FERRETDB_URI` and `DATABASE_URL`. The source account needs permission to list collections, count documents and read them. The destination account must be able to create tables in `public`.
+
+Pause writes until verification finishes. Graft cannot stop writers in this mode. It can miss an edit made after it checks a document.
 
 ```sh
 go run . shop orders orders_import customer:text qty:bigint paid:boolean price:double
 ```
 
-Optional `FIELD:TYPE` arguments add columns with the same names as top-level BSON fields. Use `text` for strings, `bigint` for 32-bit or 64-bit integers, `boolean` for booleans and `double` for doubles. Missing fields and explicit nulls both produce SQL NULL. A type mismatch aborts the copy. Omit mappings to keep just the three base columns.
+Each `FIELD:TYPE` adds a SQL column for a top-level BSON field of the same name.
 
-The source needs list, count and read access. The destination needs permission to create tables in `public`. Graft streams rows through PostgreSQL COPY. By default, table creation, data and verification share a transaction. A failure before commit rolls back the table. If the connection drops during commit, check the destination before retrying. Existing tables are never replaced. Each publisher holds a PostgreSQL session advisory lock per destination table. Use a direct connection or session pooling. A competing copy fails with a busy error. If a checkpoint remains, resume with batching enabled.
+| BSON field | SQL type |
+|---|---|
+| String | `text` |
+| 32-bit or 64-bit integer | `bigint` |
+| Boolean | `boolean` |
+| Double | `double` |
 
-Before publication Graft rereads the source in batches, matches each ID, checks SHA-256 digests of the raw BSON and canonical JSON, and compares each mapped value. A Go producer reads and hashes the next batch while one SQL consumer checks the previous batch in the publishing transaction. An unbuffered channel limits read-ahead to one batch. Either side cancels the other on failure. A mismatch stops publication.
+Missing fields and explicit nulls become SQL NULL. A type mismatch stops the copy. Without mappings, the table has three columns.
 
-Each row stores a BSON type byte followed by the encoded ID in `id`, canonical Extended JSON in `document`, and the original wire document in `raw_bson`. Large IDs can exceed PostgreSQL index limits.
+- `id` holds the BSON type byte followed by the encoded ID. Large IDs can exceed PostgreSQL index limits.
+- `document` holds canonical Extended JSON.
+- `raw_bson` holds the original BSON.
+
+By default, Graft creates the table, streams rows through PostgreSQL COPY and verifies them in one transaction. A failure before commit rolls back the table. If the connection drops during commit, check the destination before retrying. Graft never replaces a table.
+
+Use a direct connection or session pooling. Each publisher holds a PostgreSQL session advisory lock on the target name. A competing copy gets a busy error. If a checkpoint exists, resume with batching enabled.
+
+Graft rereads the source and checks each ID, the SHA-256 hashes of BSON and JSON, and every mapped value. One goroutine reads and hashes the next batch while another checks the previous batch in SQL. An unbuffered channel limits read-ahead to one batch. A mismatch cancels both tasks and prevents publication.
+
+After the example finishes, query the mapped columns.
 
 ```sql
 SELECT customer, sum(qty) FROM public.orders_import WHERE paid GROUP BY customer;
@@ -34,11 +51,15 @@ go run . --stage-s3 shop orders s3://my-bucket/shop/orders/run-001
 go run . --restore-s3 s3://my-bucket/shop/orders/run-001 orders_snapshot customer:text qty:bigint paid:boolean
 ```
 
-Keep writes paused until staging succeeds. The exporter reads in ID order and uploads up to four chunks concurrently. Each chunk contains BSON documents followed by their SHA-256 digest. The target size is 8 MiB, with individual documents up to 16 MiB. A final manifest records the row count, chunk count and digest of the ordered chunk digests. A retry rescans the source and reuses identical chunks. Changed chunks fail. A source-side sort can be expensive on FerretDB 1.24.
+Keep writes paused until staging succeeds. Graft reads in ID order, which can require an expensive sort on FerretDB 1.24. It uploads up to four chunks at once. Each chunk ends with a SHA-256 digest of its BSON documents. Graft aims for 8 MiB per chunk and accepts individual documents up to 16 MiB.
 
-Restore uses one PostgreSQL writer and commits each chunk with its checkpoint. Run the same command to resume. Before publishing, it reads the whole snapshot again and checks the ordered digest, raw BSON, canonical JSON, mapped values and row count. Repeating a completed restore verifies the published table. Restore uses an ordinary table, without live capture or distributed workers. The [operator](../operator/README.md#s3-snapshots) supports separate single-pod stage and restore Jobs.
+The final manifest records the row and chunk counts and a hash of all chunk digests in order. A retry scans the source again. It reuses identical chunks and stops if a chunk changed.
 
-Use a store that honors [conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html). Staging needs object read and write access and [bucket listing permission](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html) to distinguish missing keys from access errors. Restore only needs object reads. Restrict mutation and deletion separately. Checksums detect corruption but cannot authenticate a replaced manifest. Keep the prefix intact through verification. Graft leaves object retention to you.
+Restore uses one PostgreSQL writer and an ordinary table. It commits each chunk with its checkpoint. Rerun the same command to resume. Graft reads the full snapshot again and checks the ordered digest, BSON, JSON, mapped values and row count. A completed restore verifies the published table on retry.
+
+The [operator](../operator/README.md#s3-snapshots) runs stage and restore as separate single-pod Jobs. Snapshots cannot use live capture or distributed workers.
+
+The store must support [conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html). Stage needs object reads, writes and [bucket listing](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html) to distinguish missing keys from permission errors. Restore only needs object reads. Restrict changes and deletions. Checksums cannot authenticate a replacement manifest. Keep the prefix intact through verification and set your own retention policy.
 
 For a live round trip, set both test connection variables and `GRAFT_TEST_S3_URI` to a disposable S3 prefix. Run `go test -race -count=1 -run '^TestSnapshotRoundTrip$' .`. Each run leaves a unique object prefix for inspection.
 
@@ -48,17 +69,23 @@ For a live round trip, set both test connection variables and `GRAFT_TEST_S3_URI
 GRAFT_BATCH_ROWS=10000 go run . shop orders orders_import customer:text qty:bigint
 ```
 
-Use a single BSON type for all `_id` values (ObjectID, string, int32 or int64). Graft reads in ascending ID order. Each transaction commits both the staged rows and the last ID in `public.graft_checkpoints`. After a crash, rerun with the same source URI, database, collection, destination and mappings. You may change the batch size. Throughput divides newly copied BSON bytes by elapsed time including verification.
+Use one BSON type for all `_id` values. Graft supports ObjectID, string, int32 and int64 for retries. It reads in ascending ID order and commits each batch with its last ID in `public.graft_checkpoints`.
 
-Keep writes paused across retries. Leave the staging table and checkpoint untouched. Graft verifies all rows including previous batches, renames the table and moves the checkpoint to `public.graft_completions` in one transaction. A failed batch leaves prior batches staged for recovery.
+If a batch fails, keep writes paused. Leave the staging table and checkpoint untouched. Rerun with the same source URI, database, collection, destination and mappings. You can change the batch size. Throughput counts newly copied BSON bytes over the full run time, including verification.
 
-If a retry finds the published table, Graft checks its PostgreSQL object ID, migration signature and expected count, then verifies all rows against the paused source. A successful retry reports zero newly copied rows. Existing tables without a matching completion record are refused. Keep the completion record while retries are possible.
+Graft checks every row, including earlier batches. It then renames the table and moves the checkpoint to `public.graft_completions` in one transaction. Keep that record while retries are possible. Graft rejects an existing table without a matching record.
 
-For a batched run, set `GRAFT_RUN_ID` to a unique ID that stays the same across retries. Publication stores that ID in the same transaction as the rename. If the pod dies after commit, a retry checks the ID, migration signature, table identity and stored row count under a share lock. It can finish cleanup after new source writes. It acknowledges the snapshot that passed verification at publication. It cannot detect later edits that preserve the destination row count. Keep the destination read-only through handoff and never reuse a run ID. Source access is still required. The first upgrade adds a nullable column to the completion table and requires table ownership.
+### If the connection drops during commit
+
+By default, a retry checks the table's PostgreSQL object ID, migration signature and expected count. It checks the rows again against the paused source. Success reports zero new rows.
+
+For a batched run, you can set a unique `GRAFT_RUN_ID` before starting. Keep it across retries and never reuse it for another migration. Graft records the ID when it renames the table. The first upgrade requires table ownership to add a nullable column to the completion table.
+
+If the process dies after commit, a retry with that ID checks the run ID, signature, table identity and stored row count under a share lock. It can finish cleanup after source writes resume, but still needs source access. It relies on the original verification and cannot detect later edits that preserve the destination row count. Keep the destination read-only until you switch clients.
 
 ## Partitioned destination
 
-Set `GRAFT_PARTITIONS` from 2 to 1,024 to create a PostgreSQL hash-partitioned table on the typed binary ID. The default is 1 ordinary table. Keep the count identical across processes and retries. This setting is independent of copy workers and ID ranges. Query the published parent normally.
+Set `GRAFT_PARTITIONS` from 2 to 1,024 to create a PostgreSQL hash-partitioned table on the typed binary ID. The default is one ordinary table. Keep the count identical across processes and retries. This setting is independent of copy workers and ID ranges. Query the published parent normally.
 
 PostgreSQL [limits each relation to 32 TB with 8 KiB blocks](https://www.postgresql.org/docs/16/limits.html). Size partitions for raw BSON, JSON, mapped columns, TOAST, indexes and growth. Check lock capacity before creating large partition sets. Partitioning does not distribute storage across servers or establish petabyte throughput.
 
@@ -68,13 +95,13 @@ PostgreSQL [limits each relation to 32 TB with 8 KiB blocks](https://www.postgre
 GRAFT_WORKERS=4 GRAFT_BATCH_ROWS=2000 go run . shop orders orders_import customer:text qty:bigint
 ```
 
-The default is one worker. Set 2 to 32 workers with batching to divide an ordered scan of IDs into non-overlapping ranges. Online copies calculate the boundaries in the source PostgreSQL database and return only the split keys. Paused copies scan IDs through FerretDB. Each worker uses a separate source cursor and PostgreSQL connection. Budget for the coordinator connection too. The extra ID scan and database contention can slow smaller imports. Compare worker counts with the [migration benchmark](benchmarks.md#benchmark-a-verified-migration).
+The default is one worker. Set 2 to 32 workers with batching to divide an ordered scan of IDs into non-overlapping ranges. Online copies calculate the boundaries in the source PostgreSQL database and return only the split keys. Paused copies scan IDs through FerretDB. Each worker uses a separate source cursor and PostgreSQL connection. Allow one more connection for the coordinator. The extra ID scan and database contention can slow smaller imports. Compare worker counts with the [migration benchmark](benchmarks.md#benchmark-a-verified-migration).
 
-Each batch commits its rows and updates only its own range checkpoint. For parallel progress, sum `copied` in `public.graft_ranges` for the target. The parent count in `public.graft_checkpoints` is only maintained by single-worker copies. Upgrade all processes together before resuming older checkpoints. Resume with the same worker count. Graft reuses the boundaries in `public.graft_ranges`, skips finished ranges and removes the range records when publishing. Verification and online change replay run once after all workers finish.
+Each worker commits a batch with its own range checkpoint. For parallel progress, sum `copied` in `public.graft_ranges` for the target. Only single-worker copies update the parent count in `public.graft_checkpoints`. Upgrade all processes together before resuming older checkpoints. Resume with the same worker count. Graft reuses the boundaries in `public.graft_ranges`, skips finished ranges and removes the range records when publishing. Verification and online change replay run once after all workers finish.
 
 ## Distributed copy
 
-Run one coordinator and one or more worker processes with identical arguments, connection URLs, reader and range count. Set `GRAFT_WORKERS` to the total number of ranges (2 to 32). Each worker claims one unfinished range at a time. The number of worker processes can change during recovery.
+Run one coordinator and one or more worker processes with identical arguments, connection URLs, reader and range count. Set `GRAFT_WORKERS` to the total number of ranges, between 2 and 32. Each worker claims one unfinished range at a time. The number of worker processes can change during recovery.
 
 ```sh
 export GRAFT_BATCH_ROWS=2000 GRAFT_WORKERS=12
@@ -88,7 +115,7 @@ Workers wait for the plan and use session advisory locks on the destination. Los
 
 For Kubernetes, set `spec.workerPods` and `spec.workers` on a [GraftMigration](../operator/README.md#distributed-copy). The operator creates the coordinator and worker Jobs. Omitting `workerPods` keeps the single-process default.
 
-Idle range polling waits a random 125–250 ms at first. The ceiling doubles to two seconds and resets on progress. This spreads database requests across waiting pods at the cost of up to two seconds of extra pickup latency. Job restart backoff is separate.
+An idle worker first waits between 125 and 250 ms before checking again. The maximum delay doubles up to two seconds and resets when work resumes. This spreads out database requests but can delay a new claim by two seconds. Job restarts use a separate delay.
 
 ## Experimental online copy
 
@@ -106,7 +133,7 @@ During final reconciliation and full verification a PostgreSQL SHARE lock blocks
 
 With `GRAFT_BATCH_ROWS`, use a single ID type. The trigger, function and journal persist across failures and keep recording writes while Graft is offline. Monitor source disk use. Resume with the same three connection URLs, target and mappings. Graft resumes the scan after the checkpoint, replays changed IDs including those below the checkpoint, then verifies the final count and contents. The reported rows and bytes cover the current scan only.
 
-Successful publication removes the capture objects. If cleanup fails, rerun while the source still matches the published copy. Never disable or delete capture objects during a migration. An abandoned migration keeps journaling until its trigger, function and table are removed.
+Successful publication removes the capture objects. If cleanup fails, follow the [commit retry steps](#if-the-connection-drops-during-commit). Never disable or delete capture objects during a migration. An abandoned migration keeps journaling until its trigger, function and table are removed.
 
 Without `GRAFT_BATCH_ROWS`, the copy uses one transaction and a session-scoped trigger. After a hard kill, confirm the session and trigger are gone before removing the orphaned `public.graft_changes_<id>` journal and restarting. Set `GRAFT_TEST_SOURCE_PG` alongside the test connection variables to exercise capture against a disposable PostgreSQL-backed source.
 

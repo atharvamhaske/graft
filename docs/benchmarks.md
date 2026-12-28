@@ -9,7 +9,15 @@ go test ./...
 go test -bench=DocumentRow -benchmem
 ```
 
-Set `GRAFT_TEST_FERRETDB_URI` and `GRAFT_TEST_DATABASE_URL` to disposable databases to include the mapped copy, rollback and restart tests. They create temporary collections in `graft_test` and tables in `public`. For online tests and the direct reader, also set `GRAFT_TEST_SOURCE_PG` to the FerretDB PostgreSQL backend. The DocumentRow benchmark measures conversion only.
+The DocumentRow benchmark measures BSON conversion only. For database tests, use disposable databases. The tests create collections in `graft_test` and tables in `public`.
+
+| Variable | Connection |
+|---|---|
+| `GRAFT_TEST_FERRETDB_URI` | FerretDB source |
+| `GRAFT_TEST_DATABASE_URL` | PostgreSQL destination |
+| `GRAFT_TEST_SOURCE_PG` | FerretDB's PostgreSQL backend for online tests and the direct reader |
+
+Set the first two variables for mapped copy, rollback and restart tests. The oversized-ID rollback test needs a SQLite-backed FerretDB source.
 
 ## Benchmark a verified migration
 
@@ -22,11 +30,13 @@ GRAFT_BATCH_ROWS=2000 go test -run '^$' -bench '^BenchmarkMigration$' \
 
 The generator uses a fixed seed and inserts in bounded batches. `fixed` uses the specified binary payload size for every document. `mixed` makes every hundredth payload 16 times larger. Allow space for both databases, indexes and transaction logs. For long runs set an appropriate `-timeout`.
 
-Timing includes connection setup, copying, checkpointing and verification. It excludes seeding and cleanup. MB/s uses source BSON bytes. B/op measures cumulative Go allocations per migration, not peak memory. Use `-benchtime=3x` to repeat against the same dataset.
+The timer covers connection setup, copying, checkpoints and verification. It excludes loading and cleanup. MB/s counts source BSON bytes. B/op counts all bytes Go allocates during one migration. It cannot tell you peak memory use. Use `-benchtime=3x` for three copies of the same dataset.
 
 ### GeoNames open data
 
-Use a tab-separated [GeoNames dump](https://download.geonames.org/export/dump/) from [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The Go benchmark streams all 19 fields into a temporary FerretDB collection in batches of up to 1,000 records or 4 MiB of input, whichever comes first. It converts the GeoNames ID to BSON `_id` and population to int64, keeps other fields as text, and maps name, country and population to SQL columns. Loading and cleanup are outside the timer.
+[GeoNames](https://www.geonames.org/) publishes [tab-separated files](https://download.geonames.org/export/dump/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The benchmark loads all 19 fields into a temporary FerretDB collection. Each batch ends after 1,000 records or 4 MiB of input, whichever comes first. The GeoNames ID becomes `_id`. Both the ID and population use int64. The other fields stay as text. Graft maps name, country and population to SQL columns.
 
 With all three test connection variables set to disposable databases, run the following in the repository root.
 
@@ -77,19 +87,21 @@ Each trial migrated 30,000 documents (38,058,000 BSON bytes) using the direct re
 | Pipelined | 4 | 2.499 | 12,005 | 15.23 | 1.13× | 33,024 | 207.2 |
 | Pipelined | 8 | 2.533 | 11,843 | 15.02 | 1.11× | 32,905 | 207.0 |
 
-Medians of three independent runs per configuration. Sequential uses `62e9659` with one copy worker and serial verification. Pipelined uses `9b7804c` with concurrent hashing and SQL checks. Compare the two one-worker rows to isolate verification, then compare pipelined rows to see how copy workers scale.
+Each row shows the median of three independent runs. Sequential uses `62e9659` with one copy worker and serial verification. Pipelined uses `9b7804c` with concurrent hashing and SQL checks. Compare the two one-worker rows to isolate verification, then compare pipelined rows to see how copy workers scale.
 
 Four workers had the highest median, just 1.4% ahead of eight. Treat these as local measurements. The database CPU budget and payload distribution affect the result. A separate four-worker trial with 120,000 mixed documents and 8 KiB base payloads verified 1.14 GB in 49.27 s (23.17 MB/s).
 
-Reproduce from the repository root with all three test connection variables pointing to disposable databases. The first build uses a temporary snapshot of the sequential revision.
+Reproduce from the repository root with all three test connection variables pointing to disposable databases. The commands build both measured revisions in temporary directories.
 
 ```sh
 (
   set -e
   lab=$(mktemp -d)
-  git archive 62e9659 | tar -x -C "$lab"
-  (cd "$lab" && go test -c -o "$lab/seq.test" .)
-  go test -c -o "$lab/par.test" .
+  mkdir "$lab/seq" "$lab/par"
+  git archive 62e9659 | tar -x -C "$lab/seq"
+  git archive 9b7804c | tar -x -C "$lab/par"
+  (cd "$lab/seq" && go test -c -o "$lab/seq.test" .)
+  (cd "$lab/par" && go test -c -o "$lab/par.test" .)
   export GRAFT_SOURCE_PG="${GRAFT_TEST_SOURCE_PG:?}" GRAFT_READER=postgres GRAFT_BATCH_ROWS=2000
   for w in 0 1 2 4 8 8 4 2 1 0 2 4 8 0 1; do
     bin=par
