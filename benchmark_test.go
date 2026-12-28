@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"flag"
 	"fmt"
 	"math/rand"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 var (
@@ -88,19 +90,25 @@ func BenchmarkGeoNames(b *testing.B) {
 	if *benchGeoNames == "" {
 		b.Skip("set -graft.geonames to an extracted GeoNames file")
 	}
+	coll, conn := integrationSource(b)
+	rows := seedGeoNames(b.Context(), b, coll)
+	benchmarkCopy(b, conn, coll.Name(), rows, "name:text", "country:text", "population:bigint")
+}
+
+func seedGeoNames(ctx context.Context, b testing.TB, coll *mongo.Collection) int64 {
+	b.Helper()
 	file, err := os.Open(*benchGeoNames)
 	if err != nil {
 		b.Fatal(err)
 	}
 	defer file.Close()
-	coll, conn := integrationSource(b)
 	scan := bufio.NewScanner(file)
 	scan.Buffer(nil, 1<<20)
 	var rows int64
 	docs := make([]any, 0, 1000)
 	batchBytes := 0
 	flush := func() {
-		if _, err := coll.InsertMany(b.Context(), docs); err != nil {
+		if _, err := coll.InsertMany(ctx, docs); err != nil {
 			b.Fatal(err)
 		}
 		clear(docs)
@@ -128,7 +136,7 @@ func BenchmarkGeoNames(b *testing.B) {
 	if len(docs) > 0 {
 		flush()
 	}
-	benchmarkCopy(b, conn, coll.Name(), rows, "name:text", "country:text", "population:bigint")
+	return rows
 }
 
 func benchmarkCopy(b *testing.B, conn *pgx.Conn, name string, rows int64, mappings ...string) {
