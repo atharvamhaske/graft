@@ -251,6 +251,14 @@ Run `go test -run '^$' -bench '^BenchmarkSnapshotChunk$' -benchmem -count=3`. Th
 
 These are Apple M5 medians from three runs at `94af222` and `93c35ed`. Allocated MB counts all Go allocations per operation, including the test server. Peak memory, network speed and database work require separate measurements.
 
+To test failed exports without a bucket, run this from the repository root.
+
+```sh
+go test -race -count=100 -timeout=90s -run '^TestSnapshot(SourceFailureCancelsUpload|ShortReadSkipsFinalChunk|UploadAfterGap)$' .
+```
+
+The tests disconnect the source while an S3 request is stalled, end a scan before the expected row count and retry uploads across a gap. A failed scan cancels pending requests and leaves no new manifest. Completed chunks can remain for a retry.
+
 For a real round trip, set the FerretDB and destination test URLs above. Set `GRAFT_TEST_S3_URI` to a disposable S3 prefix with read and write access. Run `go test -count=1 -v -run '^TestSnapshot(RoundTrip|ChunkBoundaries)$'`. The tests leave objects under unique prefixes. Use a bucket lifecycle rule to expire them.
 
 ## S3 staging requests
