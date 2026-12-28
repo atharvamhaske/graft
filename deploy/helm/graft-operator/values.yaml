@@ -1,0 +1,3 @@
+operatorImage: graft-operator:local
+workerImage: graft:local
+resources: {}

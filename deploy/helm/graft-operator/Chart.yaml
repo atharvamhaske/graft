@@ -1,0 +1,5 @@
+apiVersion: v2
+name: graft-operator
+description: Run FerretDB to PostgreSQL migrations in one Kubernetes namespace
+version: 0.1.0
+type: application

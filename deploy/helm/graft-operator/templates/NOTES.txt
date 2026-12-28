@@ -1,0 +1,3 @@
+Check the operator with kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ .Release.Name }}
+Create the graft-connections Secret in {{ .Release.Namespace }} before starting migrations.
+Watch runs with kubectl -n {{ .Release.Namespace }} get graftmigrations -w
