@@ -110,3 +110,77 @@ func TestBenchmarkWorkload(t *testing.T) {
 		t.Fatal("fixed workload changed payload size")
 	}
 }
+
+// BenchmarkCutover measures replay plus the final verification under the source lock.
+func BenchmarkCutover(b *testing.B) {
+	b.Run("wire", func(b *testing.B) { benchmarkCutover(b, false) })
+	b.Run("postgres", func(b *testing.B) { benchmarkCutover(b, true) })
+}
+
+func benchmarkCutover(b *testing.B, direct bool) {
+	url := os.Getenv("GRAFT_TEST_SOURCE_PG")
+	if url == "" {
+		b.Skip("set GRAFT_TEST_SOURCE_PG")
+	}
+	cfg, err := pgx.ParseConfig(url)
+	if err != nil {
+		b.Fatal(err)
+	}
+	coll, conn := integrationSource(b)
+	ctx, name := b.Context(), coll.Name()
+	insert := func(start, end int) {
+		for i := start; i < end; {
+			docs := make([]any, 0, 512)
+			for i < end && len(docs) < cap(docs) {
+				docs = append(docs, bson.D{{Key: "_id", Value: int64(i)}, {Key: "qty", Value: i + 1}})
+				i++
+			}
+			if _, err := coll.InsertMany(ctx, docs); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+	const initial, changed = 20000, 4096
+	insert(0, initial)
+	table := pgx.Identifier{"public", name}
+	if _, _, err := migrate(ctx, "graft_test", name, name, "qty:bigint"); err != nil {
+		b.Fatal(err)
+	}
+	defer conn.Exec(ctx, "DROP TABLE "+table.Sanitize())
+	c, err := openCapture(ctx, url, "graft_test", name, cfg.User)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() {
+		if err := c.close(); err != nil {
+			b.Error(err)
+		}
+	}()
+	if err := c.start(ctx, "", captureStart); err != nil {
+		b.Fatal(err)
+	}
+	insert(initial, initial+changed)
+	fields := []string{"id", "document", "raw_bson", "qty"}
+	cols := []column{{name: "qty", sqlType: "bigint"}}
+	plan := copyPlan{direct: direct, changes: c, table: table, coll: coll, fields: fields, cols: cols}
+	b.ReportAllocs()
+	for b.Loop() {
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err = plan.reconcile(ctx, tx); err == nil {
+			err = verify(ctx, tx, table, coll, cols, initial+changed, nil)
+		}
+		if rollback := tx.Rollback(ctx); rollback != nil {
+			b.Fatal(rollback)
+		}
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err := c.lock.Rollback(ctx); err != nil {
+			b.Fatal(err)
+		}
+		c.lock = nil
+	}
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -10,6 +11,11 @@ import (
 )
 
 func TestCapture(t *testing.T) {
+	t.Run("wire", func(t *testing.T) { testCapture(t, false) })
+	t.Run("postgres", func(t *testing.T) { testCapture(t, true) })
+}
+
+func testCapture(t *testing.T, direct bool) {
 	url := os.Getenv("GRAFT_TEST_SOURCE_PG")
 	if url == "" {
 		t.Skip("set GRAFT_TEST_SOURCE_PG to the disposable FerretDB backend")
@@ -56,21 +62,41 @@ func TestCapture(t *testing.T) {
 	if _, err := coll.InsertOne(ctx, bson.M{"_id": int64(9007199254740993), "qty": 7}); err != nil {
 		t.Fatal(err)
 	}
+	expected, sum := int64(3), int64(14)
+	if direct {
+		// Reuse an integer ID at a different width, then cross the deletion batch boundary.
+		if _, err := coll.DeleteOne(ctx, bson.M{"_id": int32(1)}); err != nil {
+			t.Fatal(err)
+		}
+		extra := []any{bson.M{"_id": int64(1), "qty": 2}}
+		for i := range 513 {
+			extra = append(extra, bson.M{"_id": "item's " + strconv.Itoa(i), "qty": 1})
+		}
+		if _, err := coll.InsertMany(ctx, extra); err != nil {
+			t.Fatal(err)
+		}
+		expected += 513
+		sum += 513
+	}
 	cols, err := parseColumns([]string{"qty:bigint"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	plan := copyPlan{direct: direct, changes: c, table: table, coll: coll, fields: []string{"id", "document", "raw_bson", "qty"}, cols: cols}
+	if direct {
+		plan.coll = nil
+	}
 	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-		if err := c.reconcile(ctx, tx, table, coll, []string{"id", "document", "raw_bson", "qty"}, cols); err != nil {
+		if err := plan.reconcile(ctx, tx); err != nil {
 			return err
 		}
-		return verify(ctx, tx, table, coll, cols, 3, nil)
+		return verify(ctx, tx, table, coll, cols, expected, nil)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var ok bool
-	if err := conn.QueryRow(ctx, "SELECT count(*)=3 AND sum(qty)=14 FROM "+table.Sanitize()).Scan(&ok); err != nil || !ok {
+	if err := conn.QueryRow(ctx, "SELECT count(*)=$1 AND sum(qty)=$2 FROM "+table.Sanitize(), expected, sum).Scan(&ok); err != nil || !ok {
 		t.Fatalf("replay: %v", err)
 	}
 }

@@ -277,7 +277,7 @@ func migrate(ctx context.Context, db, collection, name string, specs ...string) 
 				size, key, done = scan.size, last, scan.done
 			}
 			if changes != nil && done {
-				if err := changes.reconcile(ctx, tx, table, coll, fields, cols); err != nil {
+				if err := plan.reconcile(ctx, tx); err != nil {
 					return err
 				}
 				expected, err = changes.count(ctx)

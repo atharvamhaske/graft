@@ -70,7 +70,7 @@ For FerretDB 1.24 with the PostgreSQL backend, set `GRAFT_SOURCE_PG` to the dire
 GRAFT_BATCH_ROWS=2000 go run . shop orders orders_import customer:text qty:bigint
 ```
 
-Set `GRAFT_READER=postgres` for an experimental direct initial scan. Each worker streams its range over a separate backend connection and reconstructs BSON from FerretDB 1.24 metadata. Unsupported encodings abort the scan. Replay and full verification still use the FerretDB wire protocol. Keep the same reader on retries because PostgreSQL can order string IDs differently. The default is `wire`.
+Set `GRAFT_READER=postgres` for an experimental direct initial scan. Each worker streams its range over a separate backend connection and reconstructs BSON from FerretDB 1.24 metadata. Unsupported encodings abort the scan. Replay joins distinct changed IDs to the source table and streams the current documents. Full verification always uses the FerretDB wire protocol. Keep the same reader on retries because PostgreSQL can order string IDs differently. The default is `wire`.
 
 Graft installs a trigger that journals changed IDs in the source database. Inserts, updates and deletes incur an extra write and can fail if the journal cannot be written. Keep the collection and its schema intact. Changed IDs must be int32, int64, string or ObjectID.
 
@@ -103,6 +103,12 @@ GRAFT_BATCH_ROWS=2000 go test -run '^$' -bench '^BenchmarkMigration$' \
 The generator uses a fixed seed and inserts in bounded batches. `fixed` uses the specified binary payload size for every document. `mixed` makes every hundredth payload 16 times larger. Allow space for both databases, indexes and transaction logs. For long runs set an appropriate `-timeout`.
 
 Timing includes connection setup, copying, checkpointing and verification. It excludes seeding and cleanup. MB/s uses source BSON bytes. B/op measures cumulative Go allocations per migration, not peak memory. Use `-benchtime=3x` to repeat against the same dataset.
+
+### Online cutover benchmark
+
+With all three test connection variables set, run `go test -run '^$' -bench '^BenchmarkCutover$' -benchtime=3x -benchmem`. The benchmark seeds 20,000 documents and journals 4,096 inserts. Each iteration acquires the source lock, replays changes, verifies all 24,096 rows over the wire and rolls back for reuse. It excludes the initial copy and publication.
+
+On the Apple M5 setup below, wire replay averaged 3.316 s and direct replay averaged 0.482 s. Cumulative Go allocations rose from 51.2 to 56.8 MB per iteration. These results depend on the change volume, collection size and document shape.
 
 ## Sequential vs concurrent on Apple M5
 

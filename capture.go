@@ -8,7 +8,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 type captureMode int
@@ -141,7 +140,8 @@ func changedID(kind, value string) (any, error) {
 	}
 }
 
-func (c *capture) reconcile(ctx context.Context, tx pgx.Tx, table pgx.Identifier, coll *mongo.Collection, fields []string, cols []column) error {
+func (p copyPlan) reconcile(ctx context.Context, tx pgx.Tx) error {
+	c := p.changes
 	lock, err := c.conn.Begin(ctx)
 	if err != nil {
 		return err
@@ -156,6 +156,7 @@ func (c *capture) reconcile(ctx context.Context, tx pgx.Tx, table pgx.Identifier
 	}
 	defer rows.Close()
 	encoder := newRowEncoder()
+	changed := false
 	for {
 		ids := make(bson.A, 0, 512)
 		keys := make([][]byte, 0, cap(ids))
@@ -179,24 +180,56 @@ func (c *capture) reconcile(ctx context.Context, tx pgx.Tx, table pgx.Identifier
 			return err
 		}
 		if len(ids) == 0 {
+			if p.direct && changed {
+				return p.replayDirect(ctx, tx, encoder)
+			}
 			return nil
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM "+table.Sanitize()+" WHERE id=ANY($1::bytea[])", keys); err != nil {
+		if _, err := tx.Exec(ctx, "DELETE FROM "+p.table.Sanitize()+" WHERE id=ANY($1::bytea[])", keys); err != nil {
 			return err
 		}
-		cursor, err := coll.Find(ctx, bson.M{"_id": bson.M{"$in": ids}})
+		if p.direct {
+			changed = true
+			continue
+		}
+		cursor, err := p.coll.Find(ctx, bson.M{"_id": bson.M{"$in": ids}})
 		if err != nil {
 			return err
 		}
-		_, err = tx.CopyFrom(ctx, table, fields, pgx.CopyFromFunc(func() ([]any, error) {
+		_, err = tx.CopyFrom(ctx, p.table, p.fields, pgx.CopyFromFunc(func() ([]any, error) {
 			if !cursor.Next(ctx) {
 				return nil, cursor.Err()
 			}
-			return encoder.documentRow(cursor.Current, cols...)
+			return encoder.documentRow(cursor.Current, p.cols...)
 		}))
 		cursor.Close(ctx)
 		if err != nil {
 			return err
 		}
 	}
+}
+
+// Delete all old typed keys before loading one current version per storage key.
+// An ID can be deleted and reinserted with a different BSON integer width.
+func (p copyPlan) replayDirect(ctx context.Context, tx pgx.Tx, encoder *rowEncoder) error {
+	c := p.changes
+	rows, err := c.lock.Query(ctx, `SELECT s._jsonb FROM `+c.source+` s JOIN (
+ SELECT DISTINCT CASE WHEN kind IN ('int','long') THEN to_jsonb(value::bigint)
+ ELSE to_jsonb(value) END AS id FROM `+c.journal+`
+ ) changed ON s._jsonb->'_id'=changed.id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	_, err = tx.CopyFrom(ctx, p.table, p.fields, pgx.CopyFromFunc(func() ([]any, error) {
+		if !rows.Next() {
+			return nil, rows.Err()
+		}
+		raw, err := storedBSON(rows.RawValues()[0])
+		if err != nil {
+			return nil, err
+		}
+		return encoder.documentRow(raw, p.cols...)
+	}))
+	return err
 }

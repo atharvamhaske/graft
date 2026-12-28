@@ -19,7 +19,7 @@ Graft copies one FerretDB collection into a new PostgreSQL table. Each row retai
 
 PostgreSQL [write-ahead logging](https://www.postgresql.org/docs/16/wal-intro.html) protects committed database changes during crash recovery. Graft uses permanent tables and checks writing sessions in [wal.go](../wal.go). It rejects disabled fsync, disabled full-page writes, asynchronous commit, minimal WAL level and unlogged migration tables. Review [PostgreSQL WAL settings](https://www.postgresql.org/docs/16/runtime-config-wal.html) before deploying. Graft does not alter cluster settings.
 
-The [source trigger](../capture.go) records changed IDs in the writer's transaction. Replay deletes staged versions and fetches current documents, so repeated changes collapse and deleted IDs stay absent. This journal serves point-in-time migration. It does not decode PostgreSQL WAL or preserve an ordered history of operations. Source writers must also use durable settings. Graft cannot enforce those settings on other applications.
+The [source trigger](../capture.go) records changed IDs in the writer's transaction. Replay deletes staged versions and fetches current documents, so repeated changes collapse and deleted IDs stay absent. Wire replay queries groups of up to 512 IDs through FerretDB. Direct replay joins distinct storage keys to the physical collection in PostgreSQL after deleting old typed IDs from staging. Both paths retain the independent wire comparison. This journal serves point-in-time migration. It does not decode PostgreSQL WAL or preserve an ordered history of operations. Source writers must also use durable settings. Graft cannot enforce those settings on other applications.
 
 ## ACID boundaries
 
