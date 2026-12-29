@@ -1,6 +1,6 @@
 # Graft Pilot
 
-[Watch the earlier 54-second demo](https://graft-db.pages.dev/evidence/pilot-walkthrough.mp4) · [Interactive replay](https://graft-db.pages.dev/pilot) · [Run locally](#reproduce-locally) · [Sprite setup](SPRITES.md) · [Verify the audit](#verify-an-audit)
+[Watch the 54-second replay](https://graft-db.pages.dev/evidence/pilot-walkthrough.mp4) · [Interactive replay](https://graft-db.pages.dev/pilot) · [Run locally](#reproduce-locally) · [Sprite setup](SPRITES.md) · [Verify the audit](#verify-an-audit)
 
 Graft Pilot rehearses a FerretDB migration on a disposable copy. It introduces one wrong quantity, checks that Graft blocks publication, restores a clean checkpoint and verifies every row on retry.
 
