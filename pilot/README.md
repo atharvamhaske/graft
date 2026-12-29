@@ -123,11 +123,12 @@ bin/pilot witness 7a74gb7zcgpimnax.zip "gitlab/${GITLAB_CONNECTION_ID:?}" "${GIT
 This optional command sends one [WorkOS Audit Logs event](https://workos.com/docs/reference/audit-logs/event/create) after Witness checks the ZIP against an independently trusted report. The target ID is the ZIP’s SHA-256 digest. No order data leaves Pilot. Repeating the command for the same organization and ZIP sends the same idempotency key.
 
 1. In WorkOS staging, configure event `audit.verified` version 1 with actor type `service` and target type `audit`.
-2. Keep credentials in Fly. On an authorized Sprite, run `sprite-env connectors find workos` and confirm the gateway permits `POST /audit_logs/events` and forwards `Idempotency-Key`. Use the connection ID from the granted WorkOS route and the organization ID from WorkOS.
-3. From the Pilot directory, run the export only when you intend to write an event. Provider charges may apply.
+2. In Fly, create a [Custom API connector](https://docs.fly.io/sprites/concepts/connectors) with a unique name such as `graft-workos-staging`. Set the base URL to `https://api.workos.com` and let Fly attach the WorkOS staging key as a Bearer token in the Authorization header. Keep that key off the Sprite. Restrict access to the verifying Sprite and `POST /audit_logs/events`.
+3. On that Sprite, run `sprite-env connectors find api.workos.com`. Check the granted gateway URL ends in `/custom_api/<connection-id>` and points to your WorkOS connector. Set `WORKOS_CONNECTION_ID` to that ID and `WORKOS_ORG_ID` to the staging organization's ID. Confirm the gateway forwards `Idempotency-Key` before relying on retry deduplication.
+4. From the Pilot directory, run the export only when you intend to write an event. Provider charges may apply.
 
 ```sh
-export PILOT_WORKOS_ROUTE="workos/${WORKOS_CONNECTION_ID:?}"
+export PILOT_WORKOS_ROUTE="custom_api/${WORKOS_CONNECTION_ID:?}"
 export PILOT_WORKOS_ORG="${WORKOS_ORG_ID:?}"
 run=../site/public/evidence/7a74gb7zcgpimnax
 bin/pilot workos "$run.zip" "$run.json"

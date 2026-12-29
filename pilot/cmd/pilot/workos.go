@@ -13,10 +13,10 @@ import (
 
 func workOS(ctx context.Context, archive, reportPath string, out io.Writer) error {
 	route, org := os.Getenv("PILOT_WORKOS_ROUTE"), os.Getenv("PILOT_WORKOS_ORG")
-	connection, ok := strings.CutPrefix(route, "workos/")
+	connection, ok := strings.CutPrefix(route, "custom_api/")
 	const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	if !ok || connection == "" || strings.Trim(connection, alphabet+"-_") != "" {
-		return errors.New("expected workos/<connection>")
+		return errors.New("expected custom_api/<connection>")
 	}
 	id, ok := strings.CutPrefix(org, "org_")
 	if !ok || id == "" || strings.Trim(id, alphabet) != "" {

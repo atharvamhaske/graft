@@ -30,7 +30,7 @@ func TestWorkOSVerifiedAudit(t *testing.T) {
 	}
 	privateClient = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
 		calls++
-		if r.Method != "POST" || r.URL.String() != gatewayRoot+"workos/hidden/audit_logs/events" || r.Header.Get("Authorization") != "" || r.Header.Get("Api-Key") != "" || r.Header.Get("Idempotency-Key") != "org_Test-"+report.BundleSHA {
+		if r.Method != "POST" || r.URL.String() != gatewayRoot+"custom_api/hidden/audit_logs/events" || r.Header.Get("Authorization") != "" || r.Header.Get("Api-Key") != "" || r.Header.Get("Idempotency-Key") != "org_Test-"+report.BundleSHA {
 			t.Fatal("unexpected gateway request")
 		}
 		var body struct {
@@ -47,11 +47,11 @@ func TestWorkOSVerifiedAudit(t *testing.T) {
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(reply))}, nil
 	})}
 	send := func(path string) error { receipt.Reset(); return workOS(t.Context(), path, base+".json", &receipt) }
-	t.Setenv("PILOT_WORKOS_ROUTE", "workos/../hidden")
+	t.Setenv("PILOT_WORKOS_ROUTE", "custom_api/../hidden")
 	if send(base+".zip") == nil {
 		t.Fatal("unsafe route")
 	}
-	t.Setenv("PILOT_WORKOS_ROUTE", "workos/hidden")
+	t.Setenv("PILOT_WORKOS_ROUTE", "custom_api/hidden")
 	t.Setenv("WORKOS_API_KEY", "fixture")
 	if send(base+".zip") == nil {
 		t.Fatal("credential accepted")
