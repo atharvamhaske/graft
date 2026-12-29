@@ -67,9 +67,9 @@ document.querySelector('#play').addEventListener('click', () => {
 })
 
 const byId = (id) => document.getElementById(id)
-const runPath = '/evidence/87f475ebd41a'
+const runPath = '/evidence/7a74gb7zcgpimnax'
 const zipSHA =
-  '468418d7e3ca04911823133b0c73641a23e322203d452fb5f9793fba1b871c50'
+  'd4dd761d1629c65fb8765f63a97ec6af7e8a313c5e89659baabc0edb2f8389ba'
 async function sha256(bytes) {
   const digest = await crypto.subtle.digest('SHA-256', bytes)
   return Array.from(new Uint8Array(digest), (n) =>

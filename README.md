@@ -11,7 +11,7 @@ Graft copies one FerretDB collection into a new PostgreSQL table. It keeps the o
 
 [Graft Pilot](pilot/README.md) is the Hack-mas entry. It uses Graft to rehearse a migration on a disposable copy. A trigger changed order 42’s quantity from 3 to 4. Graft blocked publication. After a Sprite restore, all 1,000 orders matched.
 
-[Watch 54 seconds](https://graft-db.pages.dev/evidence/pilot-walkthrough.mp4) · [Explore the run](https://graft-db.pages.dev/pilot#audit) · [Pinecone receipt](pilot/evidence/pinecone-check.json) · [Run locally](pilot/README.md#reproduce-locally)
+[Earlier 54s demo](https://graft-db.pages.dev/evidence/pilot-walkthrough.mp4) · [Explore the run](https://graft-db.pages.dev/pilot#audit) · [Pinecone receipts](site/public/evidence/7a74gb7zcgpimnax.json) · [Run locally](pilot/README.md#reproduce-locally)
 
 [![Pilot dashboard with run history, recovery timings and verification results](assets/pilot-dashboard.png)](https://graft-db.pages.dev/pilot#run)
 

@@ -1,6 +1,6 @@
 # Rehearsing on Sprites 2
 
-[Run 87f475ebd41a](https://graft-db.pages.dev/pilot#run) used the Fly CLI to checkpoint, fork, inject a fault, restore and verify 1,000 rows on Sprites. The database ran inside the fork. The workstation drove the CLI and signed the audit. It predates the private controller and Pinecone integration. [Verify the signed report](README.md#verify-an-audit) without starting a Sprite.
+[Run 7a74gb7zcgpimnax](https://graft-db.pages.dev/pilot#run) used the private controller, WireGuard and Pinecone in one rehearsal. It restored the fork in 4.775 seconds and verified 1,000 rows. [Verify the signed report](README.md#verify-an-audit) without starting a Sprite.
 
 Run workstation commands from the `pilot/` directory of the Graft checkout.
 
@@ -134,7 +134,7 @@ The supplied Machine config sets `PILOT_EXTERNAL_LIMIT=1`. Keep the controller t
 fly sprites spend-limit set -o "$ORG" "${FORK_NAME:?use the exact new pilot-run name from the log}" 0.50 --json
 ```
 
-The controller checks the fork name, amount and limit status every two seconds. It proceeds only with an unused or partially used $0.50 limit. A timeout or read error triggers cleanup. This path has local tests only. The limit excludes creation, other Sprites and the private Machine. Usage estimates may lag.
+The controller checks the fork name, amount and limit status every two seconds. It proceeds only with an unused or partially used $0.50 limit. A timeout or read error triggers cleanup. The combined run used this workstation check. The limit excludes creation, other Sprites and the private Machine. Usage estimates may lag.
 
 The controller checks the Sprite name and checkpoint ID in the Fly restore receipt. The fault phase creates a `.pilot-fault` directory after the checkpoint. If it survives the restore, the fixture refuses to start PostgreSQL. Investigate the failed restore and discard the disposable fork. Never delete the marker to force a retry.
 

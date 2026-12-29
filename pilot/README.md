@@ -1,6 +1,6 @@
 # Graft Pilot
 
-[Watch the 54-second demo](https://graft-db.pages.dev/evidence/pilot-walkthrough.mp4) · [Interactive replay](https://graft-db.pages.dev/pilot) · [Run locally](#reproduce-locally) · [Sprite setup](SPRITES.md) · [Verify the audit](#verify-an-audit)
+[Watch the earlier 54-second demo](https://graft-db.pages.dev/evidence/pilot-walkthrough.mp4) · [Interactive replay](https://graft-db.pages.dev/pilot) · [Run locally](#reproduce-locally) · [Sprite setup](SPRITES.md) · [Verify the audit](#verify-an-audit)
 
 Graft Pilot rehearses a FerretDB migration on a disposable copy. It introduces one wrong quantity, checks that Graft blocks publication, restores a clean checkpoint and verifies every row on retry.
 
@@ -12,13 +12,14 @@ Pilot is the Fly.io Hack-mas entry. The [Graft migration engine](https://github.
 
 | Evidence | Result |
 |---|---|
-| [Recorded migration](https://graft-db.pages.dev/evidence/87f475ebd41a.json) | A trigger changed order 42 from 3 to 4. Graft kept the target unpublished. |
-| [Recovery](https://graft-db.pages.dev/pilot#run) | Fly restored the fork in 4.061 s. The retry matched all 1,000 rows. |
-| [Signed ZIP](https://graft-db.pages.dev/evidence/87f475ebd41a.zip) | Includes the quantity difference, row hashes, report, timeline and SQL preview. |
-| [Separate Pinecone search](evidence/pinecone-check.json) | A temporary Sprite received HTTP 200 in 484 ms through the gateway. |
-| [Fly private network (WireGuard)](evidence/private-controller.json) | The agent reached the private controller and checkpointed the template. The fork spending limit stopped this run. |
+| [Recorded migration](https://graft-db.pages.dev/evidence/7a74gb7zcgpimnax.json) | A trigger changed order 42 from 3 to 4. Graft kept the target unpublished. |
+| [Recovery](https://graft-db.pages.dev/pilot#run) | Fly restored the fork in 4.775 s. The retry matched all 1,000 rows. |
+| [Signed ZIP](https://graft-db.pages.dev/evidence/7a74gb7zcgpimnax.zip) | Includes the quantity difference, row hashes, report, timeline and SQL preview. |
+| [Pinecone through the gateway](https://graft-db.pages.dev/pilot#gateway) | Search returned HTTP 200 in 481 ms. Pinecone accepted the write with HTTP 202 in 583 ms. |
 
-The workstation drove the successful migration through the Fly CLI and signed its report. The Pinecone search and private network check ran separately. The private controller created a fork but its restricted token could not set the spending limit. It deleted the fork before copying. Pinecone lookup during a fault and write-back after verification still need a combined live run.
+The agent reached a private Fly Machine over WireGuard. The workstation set the fork’s spending limit. The controller confirmed the limit before starting the copy.
+
+The search returned no verified match, so Pilot used its built-in rule for order 42. The signed ZIP includes the search. Pilot submitted the recovery to Pinecone after signing, so the write receipt appears only in the final JSON. HTTP 202 confirms acceptance. A later search would be needed to prove recall.
 
 ## How it works
 
@@ -101,7 +102,7 @@ From `pilot/`, check the recorded ZIP against the report in this checkout.
 
 ```sh
 make build
-run=../site/public/evidence/87f475ebd41a
+run=../site/public/evidence/7a74gb7zcgpimnax
 bin/pilot witness "$run.zip" "$run.json"
 ```
 
@@ -112,9 +113,9 @@ Witness checks the ZIP digest, Ed25519 signature, five manifest entries and all 
 On a separate Sprite with read-only repository access, Witness can read a report from `site/public/evidence/<run-id>.json` at a pinned commit. Supply the ZIP locally. The GitLab example requires a mirror containing that commit. Witness verified the published ZIP against the report fetched directly from GitHub at the commit below. Both Sprite gateway paths have local HTTP tests only.
 
 ```sh
-rev=c26c786140f0d05a007a40d7aeaaa2b19d313f72
-bin/pilot witness 87f475ebd41a.zip "github/${GITHUB_CONNECTION_ID:?}" atharvamhaske/graft "$rev"
-bin/pilot witness 87f475ebd41a.zip "gitlab/${GITLAB_CONNECTION_ID:?}" "${GITLAB_PROJECT:?}" "$rev"
+rev=0e04292070b128820d868ec020c64ccc57f80d2d
+bin/pilot witness 7a74gb7zcgpimnax.zip "github/${GITHUB_CONNECTION_ID:?}" atharvamhaske/graft "$rev"
+bin/pilot witness 7a74gb7zcgpimnax.zip "gitlab/${GITLAB_CONNECTION_ID:?}" "${GITLAB_PROJECT:?}" "$rev"
 ```
 
 ### Optional spoken verdict
@@ -131,8 +132,8 @@ To verify the published run independently, use OpenSSL 3, curl, unzip and shasum
 (
   set -e
   cd "$(mktemp -d)"
-  curl -fsSLo audit.zip https://graft-db.pages.dev/evidence/87f475ebd41a.zip
-  echo '468418d7e3ca04911823133b0c73641a23e322203d452fb5f9793fba1b871c50  audit.zip' | shasum -a 256 -c -
+  curl -fsSLo audit.zip https://graft-db.pages.dev/evidence/7a74gb7zcgpimnax.zip
+  echo 'd4dd761d1629c65fb8765f63a97ec6af7e8a313c5e89659baabc0edb2f8389ba  audit.zip' | shasum -a 256 -c -
   unzip -q audit.zip
   openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in SHA256SUMS -sigfile signature.bin
   shasum -a 256 -c SHA256SUMS
