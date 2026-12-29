@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestForkOnlyRestore(t *testing.T) {
@@ -150,5 +152,60 @@ func TestExternalLimit(t *testing.T) {
 		if (err == nil) != confirmed {
 			t.Fatalf("confirmed=%v, err=%v", confirmed, err)
 		}
+	}
+}
+
+func TestExternalLimitGatesForkCheckpoint(t *testing.T) {
+	t.Setenv("PILOT_EXTERNAL_LIMIT", "1")
+	for _, scenario := range []string{"delayed", "timeout", "read-error"} {
+		t.Run(scenario, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				var reads, checkpoints, deletes int
+				c := controller{org: "test", name: "pilot-run-test", checkpoint: "v1", next: 1, runID: "test", command: func(ctx context.Context, args ...string) ([]byte, error) {
+					switch strings.Join(args[3:], " ") {
+					case "fork pilot-template --checkpoint v1 --name pilot-run-test":
+						return nil, nil
+					case "spend-limit pilot-run-test --json":
+						reads++
+						if scenario == "read-error" {
+							return nil, context.Canceled
+						}
+						if scenario == "delayed" && reads == 3 {
+							return []byte(`{"sprite":"pilot-run-test","spend_limit":{"amount_cents":50,"reached":false}}`), nil
+						}
+						return []byte(`{"sprite":"pilot-run-test","spend_limit":null}`), nil
+					case "checkpoint create -s pilot-run-test --json --comment Graft Pilot cold baseline":
+						checkpoints++
+						if reads != 3 || scenario != "delayed" {
+							t.Fatal("uncapped fork checkpoint")
+						}
+						return []byte(`{"sprite":"pilot-run-test","checkpoint":"v2"}`), nil
+					case "destroy pilot-run-test --yes":
+						deletes++
+						return nil, ctx.Err()
+					default:
+						t.Fatal("unexpected operation", args)
+						return nil, nil
+					}
+				}}
+				req := httptest.NewRequest("POST", "/fork", nil)
+				req.Header.Set("X-Pilot-Run", "test")
+				w := httptest.NewRecorder()
+				c.ServeHTTP(w, req)
+				if scenario == "delayed" {
+					if w.Code != 200 || checkpoints != 1 || deletes != 0 || c.checkpoint != "v2" || time.Since(start) != 4*time.Second {
+						t.Fatal(w.Code, checkpoints, deletes, c.checkpoint, time.Since(start))
+					}
+					return
+				}
+				if w.Code != 502 || checkpoints != 0 || deletes != 1 || c.forked {
+					t.Fatal(w.Code, checkpoints, deletes, c.forked)
+				}
+				if scenario == "timeout" && time.Since(start) != 45*time.Second {
+					t.Fatal(time.Since(start))
+				}
+			})
+		})
 	}
 }
