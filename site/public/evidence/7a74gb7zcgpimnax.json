@@ -1,0 +1,75 @@
+{
+  "bundle_sha256": "d4dd761d1629c65fb8765f63a97ec6af7e8a313c5e89659baabc0edb2f8389ba",
+  "run_id": "7a74gb7zcgpimnax",
+  "backend": "sprite",
+  "started": "2026-12-29T06:20:19.381540545Z",
+  "state": "verified",
+  "credential_variable_matches": 0,
+  "events": [
+    {
+      "sprite": "pilot-template",
+      "checkpoint": "v1",
+      "phase": "checkpoint",
+      "published": false,
+      "elapsed_ms": 5574
+    },
+    {
+      "sprite": "pilot-run-efav5t3v67ze",
+      "checkpoint": "v1",
+      "phase": "fork",
+      "published": false,
+      "elapsed_ms": 14144
+    },
+    {
+      "diff": {
+        "order": 42,
+        "source_qty": 3,
+        "staged_qty": 4
+      },
+      "sprite": "pilot-run-efav5t3v67ze",
+      "checkpoint": "v1",
+      "phase": "fault",
+      "rows": 1000,
+      "published": false,
+      "diagnosis": "column \"qty\" mismatch for ID 102a000000",
+      "elapsed_ms": 1373
+    },
+    {
+      "sprite": "pilot-run-efav5t3v67ze",
+      "checkpoint": "v1",
+      "phase": "restore",
+      "published": false,
+      "elapsed_ms": 4775
+    },
+    {
+      "sprite": "pilot-run-efav5t3v67ze",
+      "checkpoint": "v1",
+      "phase": "verify",
+      "rows": 1000,
+      "published": true,
+      "digest": "fd2ee423c9e9bdabb85e5ed64828f1d76be3cd45176cb1b91ae974ad7e6f2f08",
+      "elapsed_ms": 1126
+    }
+  ],
+  "calls": [
+    {
+      "method": "POST",
+      "api_key_header": false,
+      "provider": "pinecone",
+      "path": "http://sprite.internal/v1/gateway/pinecone/[connection]/indexes/graft-memory/namespaces/graft/documents/search",
+      "status": 200,
+      "authorization_header": false,
+      "elapsed_ms": 481
+    },
+    {
+      "method": "POST",
+      "api_key_header": false,
+      "provider": "pinecone",
+      "path": "http://sprite.internal/v1/gateway/pinecone/[connection]/indexes/graft-memory/namespaces/graft/documents/upsert",
+      "status": 202,
+      "authorization_header": false,
+      "elapsed_ms": 583
+    }
+  ],
+  "recovery_source": "built-in fixture rule"
+}
