@@ -26,12 +26,7 @@ func witness(ctx context.Context, args []string) error {
 	var receipt *call
 	switch len(args) {
 	case 2:
-		f, err := os.Open(args[1])
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		if err = json.NewDecoder(io.LimitReader(f, 1<<20)).Decode(&r); err != nil {
+		if err := readWitnessReport(args[1], &r); err != nil {
 			return err
 		}
 	case 4:
@@ -48,7 +43,23 @@ func witness(ctx context.Context, args []string) error {
 	default:
 		return errors.New("usage: pilot witness ZIP REPORT.json | pilot witness RUN_ID.zip PROVIDER/CONNECTION OWNER/REPO COMMIT")
 	}
-	f, err := os.Open(args[0])
+	if err := checkArchive(args[0], r); err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"run_id": r.ID, "audit_verified": true, "rows": 1000, "request": receipt})
+}
+
+func readWitnessReport(path string, r *report) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return json.NewDecoder(io.LimitReader(f, 1<<20)).Decode(r)
+}
+
+func checkArchive(path string, r report) error {
+	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
@@ -57,10 +68,7 @@ func witness(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err = verifyAudit(data, r); err != nil {
-		return err
-	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{"run_id": r.ID, "audit_verified": true, "rows": 1000, "request": receipt})
+	return verifyAudit(data, r)
 }
 
 func (g *gateway) pinnedReport(ctx context.Context, route, repo, commit, id string) (report, error) {

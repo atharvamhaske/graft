@@ -19,6 +19,7 @@ const signature = "FerretDB order quantity differs from mapped PostgreSQL bigint
 const recovery = "restore_clean_fork"
 
 type gateway struct {
+	idempotencyKey                    string
 	box, folder, pine, metadata, file string
 	http                              *http.Client
 	record                            func(call) error
@@ -96,6 +97,9 @@ func (g *gateway) request(ctx context.Context, method, route, path, kind string,
 	req, err := http.NewRequestWithContext(ctx, method, gatewayRoot+route+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
+	}
+	if g.idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", g.idempotencyKey)
 	}
 	if kind != "" {
 		req.Header.Set("Content-Type", kind)

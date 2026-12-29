@@ -118,6 +118,23 @@ bin/pilot witness 7a74gb7zcgpimnax.zip "github/${GITHUB_CONNECTION_ID:?}" atharv
 bin/pilot witness 7a74gb7zcgpimnax.zip "gitlab/${GITLAB_CONNECTION_ID:?}" "${GITLAB_PROJECT:?}" "$rev"
 ```
 
+### Record a verified audit in WorkOS
+
+This optional command sends one [WorkOS Audit Logs event](https://workos.com/docs/reference/audit-logs/event/create) after Witness checks the ZIP against an independently trusted report. The target ID is the ZIP’s SHA-256 digest. No order data leaves Pilot. Repeating the command for the same organization and ZIP sends the same idempotency key.
+
+1. In WorkOS staging, configure event `audit.verified` version 1 with actor type `service` and target type `audit`.
+2. Keep credentials in Fly. On an authorized Sprite, run `sprite-env connectors find workos` and confirm the gateway permits `POST /audit_logs/events` and forwards `Idempotency-Key`. Use the connection ID from the granted WorkOS route and the organization ID from WorkOS.
+3. From the Pilot directory, run the export only when you intend to write an event. Provider charges may apply.
+
+```sh
+export PILOT_WORKOS_ROUTE="workos/${WORKOS_CONNECTION_ID:?}"
+export PILOT_WORKOS_ORG="${WORKOS_ORG_ID:?}"
+run=../site/public/evidence/7a74gb7zcgpimnax
+bin/pilot workos "$run.zip" "$run.json"
+```
+
+Look for `workos_confirmed` set to `true` after the redacted HTTP receipt. The command has local HTTP tests only. The public rehearsal did not use WorkOS.
+
 ### Optional spoken verdict
 
 On a Sprite with a Deepgram connection, set `PILOT_DEEPGRAM_ROUTE` to `deepgram/<connection-id>` and run `bin/pilot brief audit.zip report.json verdict.mp3`. Witness checks the audit before sending a fixed summary for speech synthesis. This path has fixture tests only. Live requests may cost money.
