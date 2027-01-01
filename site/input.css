@@ -316,3 +316,50 @@
   #local .code-bar { @apply mt-3; }
   #local pre { @apply mb-3 min-h-[10rem] overflow-x-auto whitespace-pre p-4 text-xs leading-6 sm:text-sm sm:leading-6; }
 }
+
+@layer components {
+  #overview .tabs button { @apply min-h-8 rounded-lg px-3; }
+  #overview .tabs button:disabled { @apply cursor-not-allowed opacity-50; }
+  #phase-detail p { @apply min-h-[4.875em] sm:min-h-0; }
+  @media (max-width: 359px) {
+    #phase-detail p { min-height: 6.5em; }
+  }
+  #overview-body > dl > div { @apply px-2 sm:px-7; }
+  #overview dt { @apply text-xs text-muted sm:text-sm; }
+  #overview-body > dl dd {
+    @apply mt-1 flex items-center gap-1 text-base font-semibold tabular-nums tracking-tight sm:gap-2 sm:text-3xl;
+  }
+  #overview dd svg {
+    @apply h-4 w-4 fill-none stroke-current sm:h-5 sm:w-5;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  #phase-chart { @apply mt-3 grid gap-1; }
+  #phase-chart button {
+    @apply grid min-h-11 items-center gap-2 rounded-lg border border-transparent px-2 text-left text-xs font-medium capitalize hover:bg-zinc-50 sm:gap-4 sm:px-3 sm:text-sm;
+    grid-template-columns: 6em 1fr 5em;
+    --bar: theme(colors.accent);
+  }
+  #phase-chart [aria-pressed=true] { @apply border-line bg-canvas shadow-sm; }
+  #phase-chart button span:last-child { @apply text-right normal-case tabular-nums; }
+  #phase-chart i { @apply h-3 overflow-hidden rounded bg-zinc-100; }
+  #phase-chart i::before {
+    content: '';
+    @apply block h-full rounded;
+    width: calc(100% * var(--duration));
+    background: var(--bar);
+  }
+  #phase-chart [data-phase=checkpoint] { --bar: #918af6; }
+  #phase-chart [data-phase=fault] { --bar: #e45e68; }
+  #phase-chart [data-phase=restore] { --bar: #328fb4; }
+  #phase-chart [data-phase=verify] { --bar: #379b73; }
+  #phase-detail dl div + div { @apply pl-3; }
+  #phase-detail dd { @apply mt-1 break-words text-sm font-semibold sm:text-base; }
+  #phase-detail[data-phase=fault] div + div dd { @apply text-red-700; }
+  #phase-detail[data-phase=verify] dd { @apply text-emerald-700; }
+  @media (prefers-reduced-motion: no-preference) {
+    #phase-chart i::before { transition: width 200ms ease-out; }
+    #phase-chart button { transition: background-color 150ms ease-out, border-color 150ms ease-out; }
+  }
+}

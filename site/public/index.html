@@ -24,7 +24,7 @@
   <meta name="twitter:image:alt" content="Graft dashboard showing verified FerretDB to PostgreSQL migrations.">
   <link rel="icon" href="/graft.svg">
   <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=pilot-run">
+  <link rel="stylesheet" href="/styles.css?v=overview">
 </head>
 <body class="bg-white font-sans text-ink antialiased selection:bg-indigo-100">
   <div class="page">
@@ -62,9 +62,59 @@
             </a>
           </div>
         </div>
-        <a href="/dashboard.png" aria-label="View the Graft dashboard screenshot at full resolution" class="relative -mt-8 block overflow-hidden rounded-xl border border-black/10 bg-white shadow-panel sm:rounded-2xl">
-          <img src="/dashboard.png" width="3840" height="2160" fetchpriority="high" alt="Graft migration overview with run history, transfer paths and recent migrations on a local Kubernetes cluster">
-        </a>
+        <section id="overview" aria-labelledby="overview-title" class="relative -mt-8 overflow-hidden rounded-2xl border border-black/10 bg-white text-left shadow-panel">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-canvas px-4 py-4 sm:px-7">
+            <h2 id="overview-title" class="flex items-center gap-2 text-base font-semibold tracking-tight sm:text-lg">
+              <img src="/graft.svg" alt="" width="22" height="22">Migration overview
+            </h2>
+            <div class="flex items-center gap-3 text-xs text-muted sm:text-sm">
+              Recorded runs
+              <div class="tabs flex font-medium" role="group" aria-label="Rehearsal date in UTC">
+                <button data-run="87f475ebd41a" aria-pressed="false" disabled>Dec 28</button>
+                <button data-run="7a74gb7zcgpimnax" aria-pressed="true" disabled>Dec 29</button>
+              </div>
+            </div>
+          </div>
+          <div id="overview-body" hidden>
+            <dl class="grid grid-cols-3 divide-x divide-line border-b border-line py-5">
+              <div><dt>Rows verified</dt><dd><span id="verified-count"></span><svg class="text-emerald-600" viewBox="0 0 20 20" aria-hidden="true"><path d="m3 10 5 5 9-10"/></svg></dd></div>
+              <div><dt>Restore time</dt><dd id="restore-time"></dd></div>
+              <div><dt>Phase total</dt><dd id="phase-total"></dd></div>
+            </dl>
+            <div class="grid md:grid-cols-[1.2fr_1fr]">
+              <div class="min-w-0 p-4 sm:p-7">
+                <div class="flex items-center justify-between">
+                  <h3 class="font-semibold">Phase timing</h3>
+                  <div class="tabs flex text-xs font-medium text-muted" role="group" aria-label="Timing units">
+                    <button aria-pressed="true">Time</button>
+                    <button aria-pressed="false">Share</button>
+                  </div>
+                </div>
+                <div id="phase-chart" role="group" aria-label="Select a phase to inspect"></div>
+              </div>
+              <div class="min-w-0 border-t border-line bg-canvas p-4 sm:p-7 md:border-l md:border-t-0">
+                <div class="flex items-center justify-between text-xs font-medium text-muted">
+                  <h3 class="text-sm text-ink">Phase details</h3>
+                  <span id="phase-number" class="font-mono"></span>
+                </div>
+                <div id="phase-detail" aria-live="polite" aria-atomic="true">
+                  <h4 class="mt-5 text-xl font-semibold tracking-tight sm:text-2xl"></h4>
+                  <p class="mb-5 mt-2 text-sm leading-relaxed text-muted"></p>
+                  <dl class="grid grid-cols-2 divide-x divide-line rounded-xl border border-line bg-white p-4 shadow-sm"></dl>
+                </div>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-4 text-xs sm:px-7 sm:text-sm">
+              <span class="text-muted">FerretDB → PostgreSQL · Fly Sprites</span>
+              <div class="flex gap-4 font-medium">
+                <a id="overview-report" class="hover:text-accent">Run JSON ↗</a>
+                <a id="overview-zip" class="text-accent hover:underline" download>Download audit ↓</a>
+              </div>
+            </div>
+          </div>
+          <p id="overview-status" role="status" class="p-6 text-sm text-muted">Run data requires JavaScript. <a href="/pilot#run" class="text-accent">View the recorded run →</a></p>
+        </section>
+        <a href="/dashboard.png" class="mt-5 inline-block text-sm font-medium text-muted hover:text-accent">View the Kubernetes dashboard screenshot ↗</a>
       </section>
       <section id="how" aria-labelledby="how-title" class="border-t border-line py-12 sm:py-16">
         <div class="flex flex-wrap items-end justify-between gap-4">
@@ -238,6 +288,7 @@
       <div class="wordmark" aria-hidden="true">Graft</div>
     </footer>
   </div>
+  <script type="module" src="/overview.js"></script>
   <script src="/field.js"></script>
   <script src="/benchmarks.js"></script>
   <script src="/copy.js"></script>
