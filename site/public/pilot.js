@@ -1,5 +1,7 @@
 const steps = [...document.querySelectorAll('[data-step]')]
 const transport = document.querySelector('#transport')
+const previousPhase = document.querySelector('#previous')
+const nextPhase = document.querySelector('#next')
 const train = document.querySelector('#train')
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 let index = steps.findIndex(
@@ -10,6 +12,8 @@ let paused = false
 
 function selectPhase(next) {
   index = next
+  previousPhase.disabled = index === 0
+  nextPhase.disabled = index === steps.length - 1
   steps.forEach((step, i) => {
     const active = i === index
     step.setAttribute('aria-pressed', String(active))
@@ -46,13 +50,29 @@ function playback(playing) {
     }, 3000)
 }
 
-steps.forEach((step, i) =>
-  step.addEventListener('click', () => {
-    paused = false
-    playback(false)
-    selectPhase(i)
-  }),
-)
+function inspectPhase(i) {
+  paused = i < steps.length - 1
+  playback(false)
+  selectPhase(i)
+}
+
+previousPhase.addEventListener('click', () => inspectPhase(index - 1))
+nextPhase.addEventListener('click', () => inspectPhase(index + 1))
+steps.forEach((step, i) => {
+  step.addEventListener('click', () => inspectPhase(i))
+  step.addEventListener('keydown', (event) => {
+    const target = {
+      ArrowLeft: i - 1, ArrowUp: i - 1, ArrowRight: i + 1, ArrowDown: i + 1,
+      Home: 0, End: steps.length - 1,
+    }[event.key]
+    if (target === undefined) return
+    event.preventDefault()
+    if (steps[target]) {
+      steps[target].focus()
+      inspectPhase(target)
+    }
+  })
+})
 transport.addEventListener('click', () => {
   if (!timer && !paused) selectPhase(0)
   paused = Boolean(timer)

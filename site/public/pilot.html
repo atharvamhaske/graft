@@ -13,7 +13,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/graft.svg">
   <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=witness">
+  <link rel="stylesheet" href="/styles.css?v=phases">
 </head>
 <body class="bg-white font-sans text-ink antialiased selection:bg-indigo-100">
   <div class="page">
@@ -56,21 +56,27 @@
           <a class="action bg-white shadow-lift hover:bg-zinc-50" href="#local"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 5 5 5-5 5m7 0h7"/></svg>Run locally</a>
         </div>
       </section>
-      <section id="run" class="relative mx-auto -mt-9 max-w-[94%] scroll-mt-[130px] sm:max-w-[91%] overflow-hidden rounded-2xl border border-black/10 bg-white shadow-panel sm:-mt-12">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4 text-sm sm:px-8">
-          <h2 class="font-semibold">Recorded run</h2>
-          <button id="transport" class="flex h-9 items-center gap-2 rounded-lg border bg-white px-3 text-sm font-medium shadow-lift transition-transform hover:text-accent motion-safe:active:scale-95" type="button"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" fill="currentColor"><path d="M2 1v10l9-5z"/></svg><span>Replay</span></button>
-          <a href="/evidence/7a74gb7zcgpimnax.json" class="hidden font-mono text-xs text-muted hover:text-accent sm:block">7a74gb7zcgpimnax ↗</a>
+      <section id="run" class="relative mx-auto -mt-9 max-w-[94%] scroll-mt-6 sm:max-w-[91%] overflow-hidden rounded-2xl border border-black/10 bg-white shadow-panel sm:-mt-12">
+        <div class="flex items-center justify-between gap-2 border-b border-line px-3 py-3 sm:px-6">
+          <div class="flex items-center gap-3">
+            <h2 class="text-sm font-semibold">Recorded run</h2>
+            <a href="/evidence/7a74gb7zcgpimnax.json" class="hidden font-mono text-xs text-muted hover:text-accent sm:block">7a74gb7zcgpimnax ↗</a>
+          </div>
+          <div class="replay-controls" role="group" aria-label="Replay controls">
+            <button id="previous" aria-label="Previous phase"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg></button>
+            <button id="transport"><svg viewBox="0 0 12 12" aria-hidden="true" fill="currentColor"><path d="M2 1v10l9-5z"/></svg><span>Replay</span></button>
+            <button id="next" aria-label="Next phase"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+          </div>
         </div>
         <div class="grid md:grid-cols-[2fr_3fr]">
-          <div id="phases" class="grid grid-cols-5 content-start gap-1 border-b md:grid-cols-1 md:gap-2 border-line bg-zinc-50 p-3 md:border-b-0 md:border-r md:p-5">
-            <button type="button" data-step="0" aria-controls="event-0" aria-pressed="false" class="flex items-center justify-center gap-3 rounded-lg border border-transparent py-3 text-sm font-medium md:justify-start md:px-3 text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">01</span><span class="max-md:sr-only">Checkpoint</span><span class="ml-auto hidden font-mono text-xs md:block">5.574 s</span></button>
-            <button type="button" data-step="1" aria-controls="event-1" aria-pressed="false" class="flex items-center justify-center gap-3 rounded-lg border border-transparent py-3 text-sm font-medium md:justify-start md:px-3 text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">02</span><span class="max-md:sr-only">Fork</span><span class="ml-auto hidden font-mono text-xs md:block">14.144 s</span></button>
-            <button type="button" data-step="2" aria-controls="event-2" aria-pressed="true" class="flex items-center justify-center gap-3 rounded-lg border border-transparent py-3 text-sm font-medium md:justify-start md:px-3 text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">03</span><span class="max-md:sr-only">Fault</span><span class="ml-auto hidden font-mono text-xs md:block">1.373 s</span></button>
-            <button type="button" data-step="3" aria-controls="event-3" aria-pressed="false" class="flex items-center justify-center gap-3 rounded-lg border border-transparent py-3 text-sm font-medium md:justify-start md:px-3 text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">04</span><span class="max-md:sr-only">Restore</span><span class="ml-auto hidden font-mono text-xs md:block">4.775 s</span></button>
-            <button type="button" data-step="4" aria-controls="event-4" aria-pressed="false" class="flex items-center justify-center gap-3 rounded-lg border border-transparent py-3 text-sm font-medium md:justify-start md:px-3 text-muted transition-colors hover:bg-zinc-100 aria-pressed:border-line aria-pressed:bg-white aria-pressed:text-accent aria-pressed:shadow-lift motion-reduce:transition-none"><span class="font-mono text-xs">05</span><span class="max-md:sr-only">Verify</span><span class="ml-auto hidden font-mono text-xs md:block">1.126 s</span></button>
+          <div id="phases" class="flex gap-1 border-b border-line bg-zinc-50 p-1 md:flex-col md:gap-2 md:border-b-0 md:border-r md:p-5">
+            <button type="button" data-step="0" aria-controls="event-0" aria-pressed="false"><span class="font-mono text-xs">01</span><span>Checkpoint</span><span class="ml-auto hidden font-mono text-xs md:block">5.574 s</span></button>
+            <button type="button" data-step="1" aria-controls="event-1" aria-pressed="false"><span class="font-mono text-xs">02</span><span>Fork</span><span class="ml-auto hidden font-mono text-xs md:block">14.144 s</span></button>
+            <button type="button" data-step="2" aria-controls="event-2" aria-pressed="true"><span class="font-mono text-xs">03</span><span>Fault</span><span class="ml-auto hidden font-mono text-xs md:block">1.373 s</span></button>
+            <button type="button" data-step="3" aria-controls="event-3" aria-pressed="false"><span class="font-mono text-xs">04</span><span>Restore</span><span class="ml-auto hidden font-mono text-xs md:block">4.775 s</span></button>
+            <button type="button" data-step="4" aria-controls="event-4" aria-pressed="false"><span class="font-mono text-xs">05</span><span>Verify</span><span class="ml-auto hidden font-mono text-xs md:block">1.126 s</span></button>
           </div>
-          <div class="min-w-0 flex flex-col justify-start md:justify-center p-5 sm:p-9" aria-live="polite">
+          <div class="phase-panels grid min-w-0 items-center p-4 sm:p-7" aria-live="polite">
             <div id="event-0" hidden>
               <p class="font-mono text-xs text-accent">01 / 05 &nbsp; Checkpoint<span class="float-right text-muted md:hidden">5.574 s</span></p>
               <h3 class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Save the starting point</h3>
@@ -80,25 +86,28 @@
             <div id="event-1" hidden>
               <p class="font-mono text-xs text-accent">02 / 05 &nbsp; Fork<span class="float-right text-muted md:hidden">14.144 s</span></p>
               <h3 class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Isolate the test</h3>
-              <p class="my-4 leading-relaxed text-muted">Fly created a disposable copy from the template. We took a second checkpoint on the fork so the retry could return to its own clean state.</p>
+              <p class="my-4 leading-relaxed text-muted">Fly forked the template. Pilot saved a clean checkpoint on the fork before injecting the fault.</p>
               <code class="block break-all rounded-lg border border-line bg-canvas p-3 text-[13px] text-ink">pilot-run-efav5t3v67ze / v1</code>
             </div>
-            <div id="event-2" >
+            <div id="event-2">
               <p class="font-mono text-xs text-accent">03 / 05 &nbsp; Fault<span class="float-right text-muted md:hidden">1.373 s</span></p>
               <h3 class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Order 42 changed</h3>
-              <p class="my-4 leading-relaxed text-muted">A PostgreSQL trigger changed the quantity from 3 to 4. Graft caught the mismatch with FerretDB and blocked publication.</p>
-              <code class="block break-all rounded-lg border border-line bg-canvas p-3 text-[13px] text-red-700">column "qty" mismatch for ID 102a000000</code>
+              <p class="my-4 leading-relaxed text-muted">A trigger changed the quantity during the copy. Graft blocked publication.</p>
+              <dl class="grid grid-cols-2 divide-x divide-line rounded-xl border border-line text-sm">
+                <div class="p-3"><dt class="text-muted">FerretDB</dt><dd class="mt-1 text-xl font-semibold">3 items</dd></div>
+                <div class="rounded-r-xl bg-red-50 p-3 text-red-800"><dt>PostgreSQL</dt><dd class="mt-1 text-xl font-semibold">4 items</dd></div>
+              </dl>
             </div>
             <div id="event-3" hidden>
               <p class="font-mono text-xs text-accent">04 / 05 &nbsp; Restore<span class="float-right text-muted md:hidden">4.775 s</span></p>
               <h3 class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Return to the clean fork</h3>
-              <p class="my-4 leading-relaxed text-muted">Fly restored the fork’s checkpoint. The fault marker was gone, so Pilot could start both databases and retry without the trigger.</p>
+              <p class="my-4 leading-relaxed text-muted">Fly restored the fork in 4.775 seconds. Pilot restarted both databases and retried without the trigger.</p>
               <code class="block break-all rounded-lg border border-line bg-canvas p-3 text-[13px] text-ink">pilot-run-efav5t3v67ze / v1</code>
             </div>
             <div id="event-4" hidden>
               <p class="font-mono text-xs text-accent">05 / 05 &nbsp; Verify<span class="float-right text-muted md:hidden">1.126 s</span></p>
               <h3 class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">1,000 of 1,000 rows matched</h3>
-              <p class="my-4 leading-relaxed text-muted">Pilot checked the mapped values and compared each original BSON document with its PostgreSQL copy. This is the SHA-256 digest of the ordered row hashes.</p>
+              <p class="my-4 leading-relaxed text-muted">Pilot verified each field and BSON document. The SHA-256 digest below covers all 1,000 row hashes.</p>
               <code class="block break-all rounded-lg border border-line bg-canvas p-3 text-[13px] text-ink">fd2ee423c9e9bdabb85e5ed64828f1d76be3cd45176cb1b91ae974ad7e6f2f08</code>
             </div>
           </div>
@@ -266,5 +275,5 @@ docker pull ghcr.io/ferretdb/ferretdb:1.24.0</span>
   </div>
   <script src="/valley.js"></script>
   <script src="/copy.js"></script>
-  <script src="/pilot.js?v=combined"></script>
+  <script src="/pilot.js?v=phases"></script>
 </body></html>

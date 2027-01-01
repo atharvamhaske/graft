@@ -32,6 +32,35 @@
 }
 
 @layer components {
+  .replay-controls {
+    @apply flex rounded-lg border border-line bg-white shadow-lift;
+  }
+  .replay-controls button {
+    @apply flex h-10 w-9 items-center justify-center rounded-lg text-sm font-medium enabled:hover:text-accent disabled:opacity-30 motion-safe:transition-transform motion-safe:enabled:active:scale-95;
+  }
+  .replay-controls svg { @apply h-4 w-4; }
+  .replay-controls button:not(#transport) svg {
+    @apply fill-none stroke-current;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .replay-controls #transport { @apply w-20 gap-1 rounded-none border-x border-line sm:w-24; }
+  #transport svg { @apply h-3 w-3; }
+  #phases button {
+    @apply flex min-h-12 grow flex-col items-center justify-center gap-1 rounded-lg border border-transparent px-1 text-xs font-medium text-muted hover:bg-zinc-100 motion-safe:transition-colors md:grow-0 md:flex-row md:justify-start md:gap-3 md:px-3 md:text-sm;
+  }
+  #phases button[aria-pressed="true"] {
+    @apply border-line bg-white text-accent shadow-lift;
+  }
+  .phase-panels > div { grid-area: 1 / 1; }
+  .phase-panels > [hidden] { display: block; visibility: hidden; }
+  @media (max-width: 389px) {
+    #phases button { @apply px-0 text-[11px]; }
+    #run { max-width: 100%; }
+    .replay-controls button { @apply w-8; }
+  }
+
   .page {
     margin-inline: max(1rem, 5vw);
   }
